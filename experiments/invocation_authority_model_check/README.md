@@ -55,11 +55,13 @@ changes that the host has not observed and published are outside the guarantee.
 
 ### serial dispatch and accepted commands
 
-A submission attempt is one serial owner operation. The final authority check,
-synchronous host callback, and accepted-command commit form one atomic model
-transition. Context publication, revocation and another dispatch cannot
-interleave with that operation or re-enter it through the callback. This is an
-integration precondition, not a result established by the model.
+A submission attempt is one serial owner operation. The model combines the
+final authority check and reservation, synchronous host outcome, and local
+outcome latch into one atomic transition. Context publication, revocation and
+another dispatch cannot interleave with that operation or re-enter it through
+the callback. This is a failure-free abstraction and an integration
+precondition, not a distributed transaction or a result established by the
+model.
 
 `Dispatch` represents an authorised submission and a host-accepted outcome.
 The local dispatch attempt linearises at the successful final authority check
@@ -68,6 +70,10 @@ reserves `j` until the callback returns; an accepted return commits the consume
 latch. The accepted-command count and latch change together in the abstraction.
 External receipt and clock advancement during the callback are outside this
 atomic step: the deadline is checked at handoff, not again at remote receipt.
+Process crash or restart between downstream acceptance and durable local
+recording is not a model action. Cross-restart at-most-once handling requires
+durable downstream deduplication keyed by request identity, or an equivalent
+transactional protocol.
 `SubmitRejected` represents a
 retryable host rejection with no accepted command; the
 request remains unconsumed, and every retry revalidates authority. The model
@@ -170,9 +176,10 @@ The `-deadlock` option disables deadlock reporting because rejected and
 successfully dispatched request states can be terminal. TLC still explores
 those states. No fairness or eventual progress property is claimed.
 
-The model assumes owner serialisation. An ordinary rejection must establish
-that no command was accepted. An uncertain acknowledgement uses the terminal
-indeterminate outcome. The model does not establish an
+The model assumes owner serialisation and a failure-free owner process during
+each submission transition. An ordinary rejection must establish that no
+command was accepted. An uncertain acknowledgement that returns control uses
+the terminal indeterminate outcome. The model does not establish an
 appropriate host context-update rule, BT rejection statuses, fallback tick
 timing, sensor freshness, or actuator completion. Those require implementation
 conformance tests and task experiments.

@@ -53,6 +53,8 @@ public:
     // updates rather than mutate instance state. At most one accepted command
     // per job_id; rejected no-effect attempts may retry after full revalidation.
     // An indeterminate hand-off seals the job and cannot be retried.
+    // This in-memory guarantee excludes process crash/restart. Cross-restart
+    // at-most-once handling needs durable downstream deduplication by job_id.
     walking_target_dispatch_result dispatch_walking_target(std::int64_t instance_handle,
                                                            std::uint64_t job_id,
                                                            node_id dispatching_node,

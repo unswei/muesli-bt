@@ -214,15 +214,15 @@ not mutate instance authority or blackboard state. Callbacks and event sinks
 must not re-enter those operations while a dispatch is in progress. These are
 embedding requirements, not a lock or re-entry guard supplied by the API.
 
-The final checks, synchronous host submission and recording of acceptance form
-one non-re-entrant owner operation. A dispatch attempt linearises at the final
-successful authority check immediately before the synchronous host hand-off.
-The owner keeps that request reserved until the callback returns and the
-acceptance outcome is recorded. Revocation processed before the attempt
-prevents the call; a later revocation cannot retract a command already
-accepted. Deadline and context validity are checked at local submission, not
-at later controller receipt or physical execution. An update still queued for
-the owner has not yet become the current host-published state.
+The owner reserves the request immediately after the final checks and before
+the synchronous host submission. The reservation, callback and local outcome
+record form one non-re-entrant owner operation. A dispatch attempt linearises
+at that final successful authority check and reservation. The owner keeps the
+request reserved until the callback outcome is recorded. Revocation processed
+before the attempt prevents the call; a later revocation cannot retract a
+command already accepted. Deadline and context validity are checked at local
+submission, not at later controller receipt or physical execution. An update
+still queued for the owner has not yet become the current host-published state.
 
 At most one command may be **accepted per request identity**. A rejected host
 attempt may be retried, with all checks repeated, only if rejection guarantees
@@ -230,6 +230,11 @@ that no command was accepted. A successful callback return latches accepted
 dispatch; later attempts are rejected before calling the controller. An
 exception or callback result marked `indeterminate` seals the request with
 `submission_indeterminate`. The runtime does not retry an uncertain hand-off.
+This in-memory protocol excludes process crash or restart between downstream
+acceptance and durable local recording. A deployment that needs at-most-once
+handling across restart must require the downstream controller to durably
+deduplicate the request identity as an idempotency key, or use an equivalent
+transactional protocol.
 An asynchronous downstream controller must carry the request identity or a
 fencing token and revalidate it at its own application boundary if authority
 must remain current beyond this local hand-off.

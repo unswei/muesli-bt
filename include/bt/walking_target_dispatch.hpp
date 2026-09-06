@@ -50,6 +50,9 @@ public:
     // Return an ordinary rejection only when no command was accepted; the
     // runtime permits a revalidated retry. Return indeterminate, or throw, when
     // acceptance cannot be established. The runtime then seals the request.
+    // The in-memory latch does not survive a process crash. A controller that
+    // requires cross-restart at-most-once handling must durably deduplicate
+    // context.job_id or use an equivalent transactional protocol.
     virtual walking_target_dispatch_result dispatch(const walking_target_dispatch_context& context,
                                                      const walking_target& target) = 0;
 };
