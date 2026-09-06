@@ -540,6 +540,23 @@ public:
         return provider_->completed_response();
     }
 
+    [[nodiscard]] bool node_returned_this_tick(bt::node_kind kind,
+                                               std::string_view leaf_name,
+                                               std::string_view status) {
+        const std::string tick_field = "\"tick\":" + std::to_string(instance_->tick_index) + ",";
+        const std::string status_field = "\"status\":\"" + std::string(status) + "\"";
+        for (const bt::node& node : instance_->def->nodes) {
+            if (node.kind != kind || (!leaf_name.empty() && node.leaf_name != leaf_name)) {
+                continue;
+            }
+            const std::string node_field = "\"node_id\":" + std::to_string(node.id) + ",";
+            if (event_has(host_.events(), "node_status", {tick_field, node_field, status_field})) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     bt::runtime_host& host() { return host_; }
     bt::instance& instance() { return *instance_; }
 
@@ -707,15 +724,17 @@ void adopt_running_invocation(scenario_rig& rig, std::uint64_t job_id) {
           "air-hockey vla-wait did not adopt invocation authority");
 }
 
-void wait_for_authority(scenario_rig& rig,
+bt::status wait_for_authority(scenario_rig& rig,
                         std::uint64_t job_id,
                         bt::vla_authority_state state) {
+    bt::status root_status = bt::status::running;
     wait_for(
         [&] {
-            (void)rig.tick();
+            root_status = rig.tick();
             return rig.invocation(job_id).authority_state == state;
         },
         "air-hockey invocation did not reach its expected authority state");
+    return root_status;
 }
 
 bt::vla_authority_state wait_for_terminal_authority(scenario_rig& rig,
@@ -790,15 +809,20 @@ void advance_through_reacquisition(scenario_rig& rig) {
 
 void test_h2a(const scenario_options& options) {
     auto completion = std::make_shared<completion_gate>();
+    // H2a forwards the deadline-admitted result without a second authority gate.
+    // Keep this diagnostic policy explicit; the shared rig defaults to revalidation.
     scenario_rig rig(options.socket_path, options.tree_path, "H2a",
                      bt::vla_acceptance_policy::deadline_only, {completion}, true,
-                     options.event_path);
+                     options.event_path, std::nullopt, std::nullopt, std::nullopt,
+                     air_hockey_demo::dispatch_authority_mode::admission_only);
     check(rig.tick() == bt::status::running, "H2a did not submit its baseline request");
     const std::uint64_t job = rig.only_job_id();
     const std::string captured = rig.invocation(job).captured_context_id;
     adopt_running_invocation(rig, job);
     completion->wait_for_start();
     advance_through_reacquisition(rig);
+    check(rig.state().defence_context_id != captured,
+          "H2a must change context before releasing the baseline completion");
     completion->release();
     wait_for_authority(rig, job, bt::vla_authority_state::accepted);
     predicate("h2a_baseline_admits_stale_result",
@@ -824,7 +848,14 @@ void test_h2b(const scenario_options& options) {
     completion->wait_for_start();
     advance_through_reacquisition(rig);
     completion->release();
-    wait_for_authority(rig, job, bt::vla_authority_state::rejected);
+    check(wait_for_authority(rig, job, bt::vla_authority_state::rejected) == bt::status::running,
+          "H2b admission rejection should leave the authored root running");
+    check(rig.node_returned_this_tick(bt::node_kind::vla_wait, "", "failure") &&
+              rig.node_returned_this_tick(bt::node_kind::act, "air-hockey-result-rejected", "running") &&
+              rig.node_returned_this_tick(bt::node_kind::act, "air-hockey-fallback", "success"),
+          "H2b rejecting tick should run recovery, fail the wait and run the rejection handler");
+    check(!rig.last_dispatch().has_value(),
+          "H2b admission rejection must not tick the dispatch callback");
     predicate("h2b_changed_context_rejected",
               rig.invocation(job).authority_reason == "context_changed" &&
                   event_has(rig.host().events(), "vla_result",
@@ -993,7 +1024,12 @@ void test_p8_current_context_recovery(const scenario_options& options) {
         paper.completion_delay_ms - elapsed_control_ms});
     completion->release();
 
-    wait_for_authority(rig, job, bt::vla_authority_state::rejected);
+    check(wait_for_authority(rig, job, bt::vla_authority_state::rejected) == bt::status::running,
+          "P8 admission rejection should leave the authored recovery tree running");
+    check(rig.node_returned_this_tick(bt::node_kind::vla_wait, "", "failure") &&
+              rig.node_returned_this_tick(bt::node_kind::act, "air-hockey-result-rejected", "running") &&
+              rig.node_returned_this_tick(bt::node_kind::act, "air-hockey-current-context-recovery", "success"),
+          "P8 rejecting tick should stage current recovery before failing the wait");
     const auto expected_target =
         air_hockey_demo::current_context_recovery_target(rig.state().observation);
     predicate("p8_current_context_recovery_target",
@@ -1157,7 +1193,12 @@ void run_p10_post_admission(const scenario_options& options,
 
     rig.advance_clock(std::chrono::milliseconds{paper.completion_delay_ms});
     completion->release();
-    wait_for_authority(rig, job, bt::vla_authority_state::accepted);
+    check(wait_for_authority(rig, job, bt::vla_authority_state::accepted) == bt::status::success,
+          "P10 dispatch callback should preserve SUCCESS for accepted and rejected gate outcomes");
+    check(rig.node_returned_this_tick(bt::node_kind::act, "air-hockey-current-context-recovery", "success") &&
+              rig.node_returned_this_tick(bt::node_kind::act, "air-hockey-dispatch", "success") &&
+              !rig.node_returned_this_tick(bt::node_kind::act, "air-hockey-result-rejected", "running"),
+          "P10 should stage recovery before dispatch without entering the admission rejection handler");
     check(rig.last_dispatch().has_value(),
           "P10 accepted handle did not reach the dispatch boundary");
     const air_hockey_demo::action_dispatch_result dispatch = *rig.last_dispatch();
@@ -1197,7 +1238,12 @@ void run_p10_post_admission(const scenario_options& options,
     if (dispatch.accepted || disturbance != post_admission_disturbance::context_change) {
         (void)rig.step_control();
     } else {
+        const std::size_t prior_recovery_requests = rig.recovery_requests();
         (void)rig.tick();
+        check(rig.recovery_requests() == prior_recovery_requests + 1 &&
+                  rig.last_recovery_target() ==
+                      air_hockey_demo::current_context_recovery_target(rig.state().observation),
+              "P10 context rejection needs the next BT tick to refresh recovery after the intervention");
         (void)rig.step_control();
     }
     while (rig.state().episode_active) {
@@ -1414,7 +1460,13 @@ void test_h4(const scenario_options& options) {
     completion->wait_for_start();
     rig.set_before_dispatch([&rig](bt::tick_context& context) { rig.force_context_change(&context); });
     completion->release();
-    wait_for_authority(rig, job, bt::vla_authority_state::accepted);
+    check(wait_for_authority(rig, job, bt::vla_authority_state::accepted) == bt::status::success,
+          "H4 dispatch rejection should preserve the authored callback's successful root status");
+    check(rig.node_returned_this_tick(bt::node_kind::vla_wait, "", "success") &&
+              rig.node_returned_this_tick(bt::node_kind::act, "air-hockey-dispatch", "success") &&
+              rig.node_returned_this_tick(bt::node_kind::act, "air-hockey-fallback", "success") &&
+              !rig.node_returned_this_tick(bt::node_kind::act, "air-hockey-result-rejected", "running"),
+          "H4 dispatch rejection must not be mistaken for a failed BT action or rejection-handler entry");
     predicate("h4_commit_then_context_change_ordered",
               event_has(rig.host().events(), "vla_result",
                         {"\"decision\":\"accepted\""}) &&
@@ -1517,17 +1569,19 @@ void test_h7(const scenario_options& options) {
     const bt::bb_entry* action = rig.instance().bb.get("defence-action");
     check(action != nullptr, "H7 first completion did not write its action");
     const std::uint64_t accepted_write_tick = action->last_write_tick;
+    const std::size_t accepted_poll_count = event_count(rig.host().events(), "vla_poll");
     const air_hockey_demo::action_dispatch_result duplicate = rig.dispatch_again(job);
-    (void)rig.tick();
+    check(rig.tick() == bt::status::running &&
+              rig.node_returned_this_tick(bt::node_kind::vla_wait, "", "success"),
+          "H7 retained terminal wait should return SUCCESS before the running dispatch fixture");
     check(rig.instance().bb.get("defence-action")->last_write_tick == accepted_write_tick,
           "H7 duplicate terminal polling rewrote the accepted action");
     predicate("h7_exactly_one_terminal_decision",
               event_count(rig.host().events(), "vla_result",
                           {"\"decision\":\"accepted\""}) == 1 &&
-                  event_has(rig.host().events(), "vla_result",
-                            {"\"decision\":\"rejected\"",
-                             "\"reason\":\"duplicate_terminal_result\""}),
-              "H7 must record one accepted decision and reject duplicate terminal polling");
+                  event_count(rig.host().events(), "vla_result", {"\"decision\":"}) == 1 &&
+                  event_count(rig.host().events(), "vla_poll") == accepted_poll_count,
+              "H7 must retain the accepted terminal decision without another provider poll or decision");
     predicate("h7_exactly_one_dispatch",
               rig.accepted_dispatches() == 1 && !duplicate.accepted &&
                   duplicate.reason == "duplicate_dispatch" &&

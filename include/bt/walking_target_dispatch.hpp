@@ -29,6 +29,9 @@ struct walking_target_dispatch_context {
 struct walking_target_dispatch_result {
     bool accepted = false;
     std::string reason = "walking_controller_rejected";
+    // True when the host cannot establish whether the submission was
+    // accepted. The runtime seals this request identity and will not retry it.
+    bool indeterminate = false;
 };
 
 struct walking_target_dispatch_options {
@@ -39,6 +42,14 @@ class walking_target_dispatcher {
 public:
     virtual ~walking_target_dispatcher() = default;
 
+    // Called synchronously on the owning host thread after final validation.
+    // Do not re-enter the runtime, mutate its authority/context state, or yield
+    // ownership during this call. An accepted result means the controller has
+    // accepted one command, not completed it. Authority is linearised at the
+    // final gate/start of this local hand-off, not later controller execution.
+    // Return an ordinary rejection only when no command was accepted; the
+    // runtime permits a revalidated retry. Return indeterminate, or throw, when
+    // acceptance cannot be established. The runtime then seals the request.
     virtual walking_target_dispatch_result dispatch(const walking_target_dispatch_context& context,
                                                      const walking_target& target) = 0;
 };

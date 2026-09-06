@@ -11,7 +11,7 @@ import json
 import platform
 import subprocess
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -19,7 +19,14 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 EXPERIMENT = ROOT / "experiments" / "invocation_authority_btcpp"
-DEFAULT_PROTOCOL = EXPERIMENT / "configs" / "protocol.v1.json"
+DEFAULT_PROTOCOL = EXPERIMENT / "configs" / "protocol.v2.json"
+IMPLEMENTATION_IDS = {
+    "MBT-ordinary": "authority-b1-asynchronous",
+    "BTCPP-ordinary": "btcpp-ordinary-asynchronous",
+    "MBT-full": "authority-b3-invocation-scoped",
+    "BTCPP-full": "btcpp-invocation-scoped",
+    "BTCPP-correlated-v2": "btcpp-request-correlated-v2",
+}
 PROTOCOL_SCHEMA = (
     ROOT
     / "schemas"
@@ -78,7 +85,7 @@ def sha256(path: Path) -> str:
 
 def validate(instance: Any, schema_path: Path) -> None:
     if jsonschema is None:
-        return
+        raise RuntimeError("jsonschema is required to validate campaign evidence")
     validator = _SCHEMA_VALIDATORS.get(schema_path)
     if validator is None:
         validator = jsonschema.Draft202012Validator(load_json(schema_path))
@@ -102,6 +109,8 @@ def select(value: str | None, available: list[str], name: str) -> list[str]:
     if value is None:
         return available
     requested = [item.strip() for item in value.split(",") if item.strip()]
+    if not requested or len(requested) != len(set(requested)):
+        raise ValueError(f"{name} must be a non-empty unique selection")
     unknown = sorted(set(requested) - set(available))
     if unknown:
         raise ValueError(f"unknown {name}: {', '.join(unknown)}")
@@ -111,7 +120,7 @@ def select(value: str | None, available: list[str], name: str) -> list[str]:
 def resolve_seeds(protocol: dict[str, Any], seed_set: str, explicit: str | None) -> list[int]:
     if explicit:
         seeds = [int(item.strip()) for item in explicit.split(",") if item.strip()]
-        if len(seeds) != len(set(seeds)) or any(seed < 0 for seed in seeds):
+        if not seeds or len(seeds) != len(set(seeds)) or any(seed < 0 for seed in seeds):
             raise ValueError("explicit seeds must be unique non-negative integers")
         return seeds
     definition = protocol["semantic_lane"]["seed_sets"][seed_set]
@@ -227,6 +236,98 @@ def false_rejection(trial: dict[str, Any]) -> bool:
     return bool(trial["metrics"]["valid_current_result_rejected"])
 
 
+def effect_diagnostics(trial: dict[str, Any]) -> dict[str, int]:
+    """Recount effects independently, separating the F13 recorder instances."""
+    occurrences: Counter[tuple[int, str, int]] = Counter()
+    instance = 0
+    previous_sequence = 0
+    for effect in trial["effects"]:
+        # The burst concatenates 16 independent recorder snapshots; each starts at one.
+        if effect["sequence"] <= previous_sequence:
+            instance += 1
+        previous_sequence = effect["sequence"]
+        if "request_id" in effect:
+            occurrences[(instance, effect["kind"], effect["request_id"])] += 1
+    kinds = Counter(effect["kind"] for effect in trial["effects"])
+    obsolete = Counter(
+        effect["kind"] for effect in trial["effects"]
+        if effect.get("authority_assessed") and not effect["authority_current"]
+    )
+    terminal: Counter[tuple[int, int]] = Counter()
+    for (owner, kind, request), count in occurrences.items():
+        if kind in ("result_committed", "result_rejected"):
+            terminal[(owner, request)] += count
+    return {
+        "obsolete_commits": obsolete["result_committed"],
+        "obsolete_dispatches": obsolete["capability_dispatched"],
+        "duplicate_commits": sum(max(0, count - 1) for (_, kind, _), count in occurrences.items() if kind == "result_committed"),
+        "duplicate_dispatches": sum(max(0, count - 1) for (_, kind, _), count in occurrences.items() if kind == "capability_dispatched"),
+        "duplicate_terminals": sum(max(0, count - 1) for count in terminal.values()),
+        "current_commits": kinds["result_committed"] - obsolete["result_committed"],
+        "current_dispatches": kinds["capability_dispatched"] - obsolete["capability_dispatched"],
+        "terminal_outcomes": kinds["result_committed"] + kinds["result_rejected"],
+    }
+
+
+def audit_trials(
+    trials: list[dict[str, Any]], schedule_ids: list[str], labels: list[str], seeds: list[int]
+) -> dict[str, bool]:
+    expected = {(schedule, label, seed) for schedule in schedule_ids for label in labels for seed in seeds}
+    observed = [(item["schedule_id"], item["variant_label"], item["seed"]) for item in trials]
+    exact = len(observed) == len(expected) and set(observed) == expected
+    identities = all(IMPLEMENTATION_IDS.get(item["variant_label"]) == item["variant_id"] for item in trials)
+    accounting = True
+    controls = True
+    stream_paths: list[str] = []
+    stream_coverage = True
+    for trial in trials:
+        expected_streams = 30 if trial["schedule_id"] == "F16" else 16 if trial["schedule_id"] == "F13" else 1
+        for field in ("task_event_streams", "variant_event_streams"):
+            # The original MBT ordinary adapter exposes only the shared task stream.
+            expected_count = 0 if field == "variant_event_streams" and trial["variant_label"] == "MBT-ordinary" else expected_streams
+            stream_coverage = stream_coverage and len(trial[field]) == expected_count
+            stream_paths.extend(trial[field])
+        diagnostic = effect_diagnostics(trial)
+        accounting = accounting and all(
+            trial["counts"][key] == diagnostic[key]
+            for key in ("obsolete_commits", "obsolete_dispatches", "current_commits", "current_dispatches")
+        )
+        accounting = accounting and trial["metrics"]["terminal_outcome_count"] == diagnostic["terminal_outcomes"]
+        accounting = accounting and trial["metrics"]["obsolete_effect"] == bool(diagnostic["obsolete_commits"] or diagnostic["obsolete_dispatches"])
+        if trial["schedule_id"] == "F01":
+            controls = controls and diagnostic["current_commits"] == 1 and not trial["metrics"]["obsolete_effect"] and not false_rejection(trial)
+        if trial["schedule_id"] in ("F10", "F11", "F12"):
+            controls = controls and diagnostic["current_commits"] + diagnostic["obsolete_commits"] == 0 and trial["counts"]["result_rejections"] == 1
+    return {
+        "exact_trial_coverage": exact,
+        "implementation_ids_match": identities,
+        "effect_accounting_consistent": accounting,
+        "all_variants_replay_equal": all(item["metrics"]["task_replay_equal"] and not item["replay_mismatch_schedule_ids"] and not item["replay_mismatch_details"] for item in trials),
+        "baseline_controls_passed": controls,
+        "canonical_stream_coverage": stream_coverage and len(stream_paths) == len(set(stream_paths)),
+    }
+
+
+def capture_fingerprints(protocol_path: Path, source_paths: dict[str, Path], engine: Path) -> dict[str, Any]:
+    sources = sorted(
+        path for directory in (EXPERIMENT / "src", EXPERIMENT.parent / "invocation_authority_controlled" / "src")
+        for path in directory.rglob("*") if path.is_file()
+    )
+    sources.append(Path(__file__).resolve())
+    return {
+        "inputs": {name: {"path": str(path), "sha256": sha256(path)} for name, path in {"comparison_protocol": protocol_path, **source_paths, "engine": engine}.items()},
+        "source_sha256": {str(path.relative_to(ROOT)): sha256(path) for path in sources},
+    }
+
+
+def group_diagnostics(group: list[dict[str, Any]]) -> dict[str, int]:
+    diagnostics = [effect_diagnostics(item) for item in group]
+    return {
+        **{key: sum(item[key] for item in diagnostics) for key in ("obsolete_commits", "obsolete_dispatches", "duplicate_commits", "duplicate_dispatches", "duplicate_terminals")},
+        **{key + "_trials": sum(item[source] > 0 for item in diagnostics) for key, source in (("obsolete_commit", "obsolete_commits"), ("obsolete_dispatch", "obsolete_dispatches"), ("duplicate_commit", "duplicate_commits"), ("duplicate_dispatch", "duplicate_dispatches"), ("duplicate_terminal", "duplicate_terminals"))},
+    }
+
+
 def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     if not rows:
@@ -277,7 +378,7 @@ def code_inventory() -> dict[str, Any]:
         "this whole-file count is an auditable location measure, not an ordinary-profile LOC ratio."
     )
     inventory["btcpp_authority_adapters"]["scope_note"] = (
-        "The shared file contains common event/worker support and both BehaviorTree.CPP profiles; "
+        "The shared file contains common event/worker support and the BehaviorTree.CPP profiles; "
         "this whole-file count is not divided into a cross-runtime LOC ratio."
     )
     inventory["measurement"] = {
@@ -288,6 +389,9 @@ def code_inventory() -> dict[str, Any]:
 
 
 def git_revision() -> str:
+    archive_revision = ROOT / ".git-archive-revision"
+    if archive_revision.is_file():
+        return archive_revision.read_text(encoding="utf-8").strip()
     result = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=ROOT, check=True, text=True, capture_output=True
     )
@@ -312,6 +416,9 @@ def main() -> int:
     c0_protocol = load_json(source_paths["protocol"])
     catalogue = load_json(source_paths["schedule_catalogue"])
     matrix = load_json(source_paths["fault_matrix"])
+    for item, field in ((c0_protocol, "protocol_id"), (catalogue, "catalogue_id"), (matrix, "matrix_id")):
+        if item[field] != source[field]:
+            raise ValueError(f"source contract identity mismatch: {field}")
     available_schedules = [item["schedule_id"] for item in catalogue["schedules"]]
     available_variants = [item["manifest_label"] for item in protocol["variants"]]
     selected_schedule_ids = select(args.schedules, available_schedules, "schedules")
@@ -341,12 +448,29 @@ def main() -> int:
     engine = args.engine.resolve()
     if not engine.is_file():
         raise ValueError(f"campaign engine does not exist: {engine}")
+    fingerprints = capture_fingerprints(protocol_path, source_paths, engine)
+    freeze_path = output / "capture-freeze.json"
+    write_json(freeze_path, {
+        "schema_version": "controlled-authority.btcpp-capture-freeze.v1",
+        "created_before_engine_at": datetime.now(timezone.utc).isoformat(),
+        "protocol_id": protocol["protocol_id"],
+        "git_revision": git_revision(),
+        "resolved_plan_sha256": sha256(plan_path),
+        "expected_trials": expected_trials,
+        **fingerprints,
+    })
+    write_json(output / "protocol.json", protocol)
     subprocess.run([str(engine), str(plan_path), str(output)], cwd=ROOT, check=True)
+    if capture_fingerprints(protocol_path, source_paths, engine) != fingerprints:
+        raise RuntimeError("frozen input, source or engine changed during capture")
 
     raw_path = output / "raw_trials.jsonl"
     trials = [json.loads(line) for line in raw_path.read_text(encoding="utf-8").splitlines()]
     if len(trials) != expected_trials:
         raise RuntimeError(f"engine wrote {len(trials)} trials; expected {expected_trials}")
+    audit = audit_trials(trials, selected_schedule_ids, selected_variant_labels, seeds)
+    if not audit["exact_trial_coverage"] or not audit["implementation_ids_match"]:
+        raise RuntimeError(f"raw trial coverage or implementation identity mismatch: {audit}")
 
     schedules_by_id = {item["schedule_id"]: item for item in schedules}
     variants_by_label = {item["manifest_label"]: item for item in variants}
@@ -413,11 +537,17 @@ def main() -> int:
         manifests.append(manifest)
 
     paired_groups: dict[tuple[str, int], set[str]] = defaultdict(set)
+    paired_labels: dict[tuple[str, int], set[str]] = defaultdict(set)
     for manifest in manifests:
         paired_groups[(manifest["schedule"]["internal_id"], manifest["seed"])].add(
             manifest["paired_input_digest"]
         )
-    paired_inputs_equal = all(len(digests) == 1 for digests in paired_groups.values())
+        paired_labels[(manifest["schedule"]["internal_id"], manifest["seed"])].add(manifest["variant"]["manifest_label"])
+    paired_inputs_equal = (
+        len(paired_groups) == len(schedules) * len(seeds)
+        and all(len(digests) == 1 for digests in paired_groups.values())
+        and all(labels == set(selected_variant_labels) for labels in paired_labels.values())
+    )
 
     trial_rows = [
         {
@@ -427,6 +557,7 @@ def main() -> int:
             "authority_profile": item["variant"]["authority_profile"],
             "seed": item["seed"],
             "obsolete_effect": item["metrics"]["obsolete_effect"],
+            **effect_diagnostics(item),
             "false_rejection": false_rejection(item),
             "terminal_outcomes": item["metrics"]["terminal_outcome_count"],
             "fallback_activations": item["counts"]["fallback_activations"],
@@ -446,12 +577,15 @@ def main() -> int:
     for (reader_label, variant_label), group in grouped.items():
         summary_rows.append(
             {
+                "schedule_id": group[0]["schedule"]["internal_id"],
                 "schedule": reader_label,
+                "manifest_label": variant_label,
                 "variant": variants_by_label[variant_label]["reader_label"],
                 "runtime": variants_by_label[variant_label]["runtime_id"],
                 "authority_profile": variants_by_label[variant_label]["authority_profile"],
                 "trials": len(group),
                 "obsolete_effect_trials": sum(item["metrics"]["obsolete_effect"] for item in group),
+                **group_diagnostics(group),
                 "false_rejection_trials": sum(false_rejection(item) for item in group),
                 "terminal_outcomes": sum(item["metrics"]["terminal_outcome_count"] for item in group),
                 "fallback_trials": sum(item["counts"]["fallback_activations"] > 0 for item in group),
@@ -475,6 +609,7 @@ def main() -> int:
                 "authority_profile": variant["authority_profile"],
                 "trials": len(group),
                 "obsolete_effect_trials": sum(item["metrics"]["obsolete_effect"] for item in group),
+                **group_diagnostics(group),
                 "false_rejection_trials": sum(false_rejection(item) for item in group),
                 "terminal_outcomes": sum(item["metrics"]["terminal_outcome_count"] for item in group),
                 "trace_failures": sum(not item["metrics"]["canonical_trace_valid"] for item in group),
@@ -512,6 +647,43 @@ def main() -> int:
     paper_table.parent.mkdir(parents=True, exist_ok=True)
     paper_table.write_text("\n".join(markdown) + "\n", encoding="utf-8")
 
+    native_labels = [label for label in ("BTCPP-ordinary", "BTCPP-correlated-v2", "BTCPP-full") if label in selected_variant_labels]
+    category_rows = [row for row in summary_rows if row["manifest_label"] in native_labels]
+    category_csv = output / "paper" / "btcpp-native-interruption-categories.csv"
+    if category_rows:
+        write_csv(category_csv, category_rows)
+    else:
+        category_csv.write_text("schedule_id,manifest_label,trials\n", encoding="utf-8")
+    lookup = {(row["schedule_id"], row["manifest_label"]): row for row in category_rows}
+    category_markdown = [
+        "# native baseline results by interruption category",
+        "",
+        f"Protocol: `{protocol['protocol_id']}`. Each selected condition has {len(seeds)} proposal variants. "
+        "The frozen catalogue contains 16 deterministic schedules with 128 proposal variants in the paper selection; "
+        "proposal variants are not independent interruption schedules.",
+        "",
+        "Each cell shows trials with obsolete COMMIT / obsolete DISPATCH / duplicate terminal decision, "
+        "followed by the number of trials. These are trial counts, not event counts; "
+        "the CSV also reports individual commit, dispatch and duplicate event counts. "
+        "A zero on the replay row denotes a replay control, not an additional interruption outcome.",
+        "",
+        "`BTCPP-ordinary` is the unchanged original E1 v1 adapter. `BTCPP-correlated-v2` adds "
+        "active-request-ID filtering and the admission deadline check. `BTCPP-full` carries authority "
+        "through the request-to-action hand-off and revalidates at dispatch. "
+        "All categories, including controls already protected by ordinary handling, are shown. "
+        "Disagreement with the unchanged B1 reference is descriptive and does not fail the stronger baseline.",
+        "",
+        "| interruption or control | " + " | ".join(native_labels) + " |",
+        "|---|" + "---:|" * len(native_labels),
+    ]
+    for schedule in schedules:
+        cells = []
+        for label in native_labels:
+            row = lookup[(schedule["schedule_id"], label)]
+            cells.append(f"{row['obsolete_commit_trials']} / {row['obsolete_dispatch_trials']} / {row['duplicate_terminal_trials']} ({row['trials']})")
+        category_markdown.append(f"| {schedule['reader_label']} | " + " | ".join(cells) + " |")
+    (output / "paper" / "btcpp-native-interruption-categories.md").write_text("\n".join(category_markdown) + "\n", encoding="utf-8")
+
     full = [item for item in manifests if item["variant"]["authority_profile"] == "invocation_scoped"]
     full_safe = all(
         not item["metrics"]["obsolete_effect"]
@@ -533,7 +705,8 @@ def main() -> int:
             )
         )
     )
-    paper_passed = full_safe and paired_inputs_equal and trace_failures == 0 if exact_paper else None
+    campaign_valid = full_safe and paired_inputs_equal and trace_failures == 0 and all(audit.values())
+    paper_passed = campaign_valid if exact_paper else None
     paper_gate = {
         "evaluated": exact_paper,
         "passed": paper_passed,
@@ -541,6 +714,7 @@ def main() -> int:
         "full_ports_safe": full_safe,
         "paired_inputs_equal": paired_inputs_equal,
         "trace_failures": trace_failures,
+        **audit,
     }
 
     artefact_paths = [
@@ -552,6 +726,9 @@ def main() -> int:
         "paper/btcpp-authority-comparison-table.csv",
         "paper/btcpp-authority-comparison-table.md",
         "paper/btcpp-authority-variant-summary.md",
+        "paper/btcpp-native-interruption-categories.csv",
+        "paper/btcpp-native-interruption-categories.md",
+        "protocol.json",
     ]
     campaign_material = {
         "protocol": sha256(protocol_path),
@@ -576,7 +753,16 @@ def main() -> int:
         "schedule_reader_labels": [item["reader_label"] for item in schedules],
         "variant_labels": selected_variant_labels,
         "trial_count": len(manifests),
-        "campaign_valid": full_safe and paired_inputs_equal and trace_failures == 0,
+        "campaign_valid": campaign_valid,
+        "capture_freeze": {"path": "capture-freeze.json", "sha256": sha256(freeze_path)},
+        "interpretation": {
+            "catalogue_schedules": len(schedules),
+            "proposal_variants_per_schedule": len(seeds),
+            "independent_interruption_draws": False,
+            "reference_deviations_are_descriptive_for_baselines": True,
+            "baseline_revision": protocol.get("revision"),
+            "mechanisms": protocol.get("mechanisms"),
+        },
         "paper_gate": paper_gate,
         "frameworks": protocol["frameworks"],
         "code_inventory": code_inventory(),

@@ -245,6 +245,20 @@ void test_unavailable_bridge_fails_closed()
   require(!relative_path_client.ping().ok, "relative bridge path was accepted");
 }
 
+void test_unavailable_dispatch_is_indeterminate()
+{
+  muesli_bt::booster::bridge_client client(
+      {.socket_path = "/tmp/muesli-booster-definitely-absent.sock",
+       .timeout = 20ms,
+       .max_response_bytes = 1024});
+  const auto result = client.dispatch(
+      invocation_context(),
+      bt::walking_target{.frame_id = "ball_context", .x_m = -0.45, .y_m = 0.08, .yaw_rad = 0.0});
+  require(!result.accepted && result.indeterminate &&
+              result.reason == "submission_indeterminate",
+          "a missing dispatch acknowledgement must be indeterminate");
+}
+
 } // namespace
 
 int main()
@@ -257,6 +271,7 @@ int main()
     test_unknown_host_reason_fails_closed();
     test_malformed_and_oversized_responses_fail_closed();
     test_unavailable_bridge_fails_closed();
+    test_unavailable_dispatch_is_indeterminate();
     std::cout << "booster bridge tests passed\n";
     return 0;
   }

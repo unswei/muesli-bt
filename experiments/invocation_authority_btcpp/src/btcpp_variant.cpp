@@ -34,6 +34,13 @@ const variant_descriptor kFullDescriptor{
     .blocking = false,
 };
 
+const variant_descriptor kCorrelatedDescriptor{
+    .variant_id = "btcpp-request-correlated-v2",
+    .short_label = "BTCPP-correlated-v2",
+    .reader_label = "BehaviorTree.CPP native active-request correlation baseline v2",
+    .blocking = false,
+};
+
 struct completed_call
 {
   request_record request;
@@ -224,13 +231,19 @@ private:
 
 } // namespace
 
-class btcpp_asynchronous_variant::implementation
+// The legacy profile keeps its original lifecycle and acceptance behaviour.
+// Correlation is an explicit opt-in, so its results retain a separate identity.
+class native_asynchronous_implementation
 {
 public:
-  implementation(std::shared_ptr<proposal_provider> provider, effect_recorder& recorder,
-                 logical_now now, proposal_validation_config validation)
+  native_asynchronous_implementation(
+      std::shared_ptr<proposal_provider> provider, effect_recorder& recorder,
+      logical_now now, proposal_validation_config validation,
+      const variant_descriptor& descriptor, bool correlate_requests)
       : provider_(std::move(provider)), recorder_(recorder), now_(std::move(now)),
-        validation_(std::move(validation)), events_("btcpp-ordinary-authority")
+        validation_(std::move(validation)), descriptor_(descriptor),
+        correlate_requests_(correlate_requests),
+        events_(correlate_requests ? "btcpp-correlated-v2-authority" : "btcpp-ordinary-authority")
   {
     if (!provider_ || !now_)
     {
@@ -238,7 +251,7 @@ public:
     }
   }
 
-  ~implementation()
+  ~native_asynchronous_implementation()
   {
     halt(now_(), "runner_destroyed");
     std::vector<std::unique_ptr<worker_job>> jobs;
@@ -250,14 +263,23 @@ public:
 
   variant_update submit(const request_record& request)
   {
-    recorder_.record_request(kOrdinaryDescriptor.variant_id, request);
-    events_.submit(request, "ordinary_asynchronous");
+    if (correlate_requests_)
+    {
+      retire_active(request.submitted_at, "superseded", false);
+    }
+    recorder_.record_request(descriptor_.variant_id, request);
+    events_.submit(request, correlate_requests_ ? "active_request_correlated_v2"
+                                                : "ordinary_asynchronous");
     auto job = std::make_unique<worker_job>();
     job->request = request;
     worker_job* const job_ptr = job.get();
     {
       std::lock_guard lock(jobs_mutex_);
       jobs_.push_back(std::move(job));
+      if (correlate_requests_)
+      {
+        active_request_id_ = request.request_id;
+      }
     }
     job_ptr->thread = std::jthread(
         [this, job_ptr, request]
@@ -269,7 +291,7 @@ public:
             const std::size_t copies = std::max<std::size_t>(1, result.completion_copies);
             for (std::size_t copy = 0; copy < copies; ++copy)
             {
-              recorder_.record_provider_completion(kOrdinaryDescriptor.variant_id, request,
+              recorder_.record_provider_completion(descriptor_.variant_id, request,
                                                    result.proposal.response_id, completed_at);
               events_.provider_completed(request, result);
               completions_.push_back(completed_call{request, result, completed_at});
@@ -292,13 +314,29 @@ public:
     {
       completed_call completion = std::move(completions.front());
       completions.pop_front();
-      mark_terminal_observed(completion.request.request_id);
       ++update.provider_completions;
-      const std::optional<std::string> rejection =
-          validate_provider_result(completion.result, validation_);
+      const bool first_terminal = mark_terminal_observed(completion.request.request_id);
+      if (correlate_requests_ && !first_terminal)
+      {
+        events_.completion_dropped(completion.request, "terminal_already_observed");
+        continue;
+      }
+      std::optional<std::string> rejection;
+      if (correlate_requests_ && !consume_active_id(completion.request.request_id))
+      {
+        rejection = "request_not_active";
+      }
+      else if (correlate_requests_ && admission_at > completion.request.deadline)
+      {
+        rejection = "deadline_expired";
+      }
+      else
+      {
+        rejection = validate_provider_result(completion.result, validation_);
+      }
       if (rejection)
       {
-        recorder_.record_rejection(kOrdinaryDescriptor.variant_id, completion.request,
+        recorder_.record_rejection(descriptor_.variant_id, completion.request,
                                    completion.result.proposal.response_id, *rejection,
                                    admission_at);
         events_.result(completion.request, completion.result, snapshot().context_id, false,
@@ -307,7 +345,7 @@ public:
         update.last_reason = *rejection;
         continue;
       }
-      recorder_.record_commit(kOrdinaryDescriptor.variant_id, completion.request,
+      recorder_.record_commit(descriptor_.variant_id, completion.request,
                               completion.result.proposal.response_id, admission_at);
       events_.result(completion.request, completion.result, snapshot().context_id, true, "");
       {
@@ -332,7 +370,7 @@ public:
     {
       return false;
     }
-    recorder_.record_dispatch(kOrdinaryDescriptor.variant_id, proposal->request,
+    recorder_.record_dispatch(descriptor_.variant_id, proposal->request,
                               proposal->proposal.response_id, dispatch_at);
     events_.dispatch(proposal->request, proposal->proposal, snapshot().context_id, true, "");
     return true;
@@ -349,6 +387,9 @@ public:
     std::vector<request_record> requests;
     {
       std::lock_guard lock(jobs_mutex_);
+      // Correlation belongs to the running request leaf. It does not follow an
+      // already admitted proposal into DispatchStep.
+      active_request_id_.reset();
       for (const std::unique_ptr<worker_job>& job : jobs_)
       {
         if (!job->finished.load() && !job->cancellation_requested)
@@ -360,7 +401,7 @@ public:
     }
     for (const request_record& request : requests)
     {
-      recorder_.record_cancellation(kOrdinaryDescriptor.variant_id, request, halted_at, reason);
+      recorder_.record_cancellation(descriptor_.variant_id, request, halted_at, reason);
       const bool accepted = cancel_safely(provider_, request);
       events_.cancellation(request, reason, accepted);
     }
@@ -373,9 +414,27 @@ public:
     committed_.reset();
   }
 
+  variant_update cancel(std::uint64_t request_id, logical_time cancelled_at)
+  {
+    {
+      std::lock_guard lock(jobs_mutex_);
+      if (active_request_id_ != request_id)
+      {
+        return {};
+      }
+    }
+    const bool retired = retire_active(cancelled_at, "cancelled", true);
+    return retired ? variant_update{.rejections = 1, .last_reason = "cancelled"}
+                   : variant_update{};
+  }
+
   [[nodiscard]] std::size_t active_jobs() const
   {
     std::lock_guard lock(jobs_mutex_);
+    if (correlate_requests_)
+    {
+      return active_request_id_.has_value() ? 1 : 0;
+    }
     return static_cast<std::size_t>(
         std::count_if(jobs_.begin(), jobs_.end(),
                       [](const std::unique_ptr<worker_job>& job)
@@ -403,16 +462,71 @@ private:
     std::jthread thread;
   };
 
-  void mark_terminal_observed(std::uint64_t request_id)
+  bool mark_terminal_observed(std::uint64_t request_id)
   {
     std::lock_guard lock(jobs_mutex_);
     const auto found = std::find_if(
         jobs_.begin(), jobs_.end(), [request_id](const std::unique_ptr<worker_job>& job)
         { return job->request.request_id == request_id; });
-    if (found != jobs_.end())
+    if (found != jobs_.end() && !(*found)->terminal_observed)
     {
       (*found)->terminal_observed = true;
+      return true;
     }
+    return false;
+  }
+
+  bool consume_active_id(std::uint64_t request_id)
+  {
+    std::lock_guard lock(jobs_mutex_);
+    if (active_request_id_ != request_id)
+    {
+      return false;
+    }
+    active_request_id_.reset();
+    return true;
+  }
+
+  bool retire_active(logical_time at, std::string_view reason, bool terminal_decision)
+  {
+    std::optional<request_record> request;
+    bool cancel_provider = false;
+    {
+      std::lock_guard lock(jobs_mutex_);
+      if (!active_request_id_)
+      {
+        return false;
+      }
+      const auto found = std::find_if(
+          jobs_.begin(), jobs_.end(), [this](const std::unique_ptr<worker_job>& job)
+          { return job->request.request_id == *active_request_id_; });
+      active_request_id_.reset();
+      if (found == jobs_.end())
+      {
+        return false;
+      }
+      request = (*found)->request;
+      if (terminal_decision)
+      {
+        (*found)->terminal_observed = true;
+      }
+      if (!(*found)->cancellation_requested)
+      {
+        (*found)->cancellation_requested = true;
+        cancel_provider = true;
+      }
+    }
+    if (cancel_provider)
+    {
+      recorder_.record_cancellation(descriptor_.variant_id, *request, at, reason);
+      events_.cancellation(*request, reason, cancel_safely(provider_, *request));
+    }
+    if (terminal_decision)
+    {
+      recorder_.record_rejection(descriptor_.variant_id, *request, {}, reason, at);
+      events_.result(*request, provider_result{}, snapshot().context_id, false, reason);
+    }
+    return true;
   }
 
   void reap_finished_jobs()
@@ -433,15 +547,29 @@ private:
   effect_recorder& recorder_;
   logical_now now_;
   proposal_validation_config validation_;
+  const variant_descriptor& descriptor_;
+  const bool correlate_requests_;
   variant_event_stream events_;
   mutable std::mutex task_mutex_;
   task_snapshot task_;
   mutable std::mutex jobs_mutex_;
   std::vector<std::unique_ptr<worker_job>> jobs_;
+  std::optional<std::uint64_t> active_request_id_;
   std::mutex completions_mutex_;
   std::deque<completed_call> completions_;
   std::mutex committed_mutex_;
   std::optional<committed_proposal> committed_;
+};
+
+class btcpp_asynchronous_variant::implementation : public native_asynchronous_implementation
+{
+public:
+  implementation(std::shared_ptr<proposal_provider> provider, effect_recorder& recorder,
+                 logical_now now, proposal_validation_config validation)
+      : native_asynchronous_implementation(std::move(provider), recorder, std::move(now),
+                                            std::move(validation), kOrdinaryDescriptor, false)
+  {
+  }
 };
 
 btcpp_asynchronous_variant::btcpp_asynchronous_variant(
@@ -495,6 +623,78 @@ std::vector<std::string> btcpp_asynchronous_variant::canonical_events() const
 }
 
 std::size_t btcpp_asynchronous_variant::active_jobs() const
+{
+  return implementation_->active_jobs();
+}
+
+class btcpp_request_correlated_variant::implementation : public native_asynchronous_implementation
+{
+public:
+  implementation(std::shared_ptr<proposal_provider> provider, effect_recorder& recorder,
+                 logical_now now, proposal_validation_config validation)
+      : native_asynchronous_implementation(std::move(provider), recorder, std::move(now),
+                                            std::move(validation), kCorrelatedDescriptor, true)
+  {
+  }
+};
+
+btcpp_request_correlated_variant::btcpp_request_correlated_variant(
+    std::shared_ptr<proposal_provider> provider, effect_recorder& recorder, logical_now now,
+    proposal_validation_config validation)
+    : implementation_(std::make_unique<implementation>(std::move(provider), recorder,
+                                                       std::move(now), std::move(validation)))
+{
+}
+
+btcpp_request_correlated_variant::~btcpp_request_correlated_variant() = default;
+
+const variant_descriptor& btcpp_request_correlated_variant::descriptor() const noexcept
+{
+  return kCorrelatedDescriptor;
+}
+
+variant_update btcpp_request_correlated_variant::submit(const request_record& request)
+{
+  return implementation_->submit(request);
+}
+
+variant_update btcpp_request_correlated_variant::poll(logical_time admission_at)
+{
+  return implementation_->poll(admission_at);
+}
+
+bool btcpp_request_correlated_variant::dispatch(logical_time dispatch_at)
+{
+  return implementation_->dispatch(dispatch_at);
+}
+
+variant_update btcpp_request_correlated_variant::cancel(std::uint64_t request_id,
+                                                       logical_time cancelled_at)
+{
+  return implementation_->cancel(request_id, cancelled_at);
+}
+
+void btcpp_request_correlated_variant::synchronise(const task_snapshot& task)
+{
+  implementation_->synchronise(task);
+}
+
+void btcpp_request_correlated_variant::halt(logical_time halted_at, std::string_view reason)
+{
+  implementation_->halt(halted_at, reason);
+}
+
+void btcpp_request_correlated_variant::reset(logical_time reset_at)
+{
+  implementation_->reset(reset_at);
+}
+
+std::vector<std::string> btcpp_request_correlated_variant::canonical_events() const
+{
+  return implementation_->canonical_events();
+}
+
+std::size_t btcpp_request_correlated_variant::active_jobs() const
 {
   return implementation_->active_jobs();
 }

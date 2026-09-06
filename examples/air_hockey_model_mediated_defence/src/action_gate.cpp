@@ -108,12 +108,32 @@ air_hockey_action_dispatch_gate::air_hockey_action_dispatch_gate(
     bt::clock_interface& clock,
     bt::event_log& events,
     dispatch_authority_mode authority_mode)
-    : backend_(backend),
+    : air_hockey_action_dispatch_gate(
+          [&backend](const std::array<double, kActionDimension>& action) {
+              backend.act_target(action);
+          },
+          validator,
+          std::move(state_provider),
+          clock,
+          events,
+          authority_mode) {}
+
+air_hockey_action_dispatch_gate::air_hockey_action_dispatch_gate(
+    action_submitter submitter,
+    air_hockey_action_validator& validator,
+    action_host_state_provider state_provider,
+    bt::clock_interface& clock,
+    bt::event_log& events,
+    dispatch_authority_mode authority_mode)
+    : submitter_(std::move(submitter)),
       validator_(validator),
       state_provider_(std::move(state_provider)),
       clock_(clock),
       events_(events),
       authority_mode_(authority_mode) {
+    if (!submitter_) {
+        throw std::invalid_argument("air-hockey dispatch gate requires a host submitter");
+    }
     if (!state_provider_) {
         throw std::invalid_argument("air-hockey dispatch gate requires a host-state provider");
     }
@@ -143,6 +163,10 @@ action_dispatch_result air_hockey_action_dispatch_gate::dispatch(bt::instance& i
     }
     if (dispatched_jobs_.contains(job_id)) {
         result.reason = "duplicate_dispatch";
+        return result;
+    }
+    if (indeterminate_jobs_.contains(job_id)) {
+        result.reason = "submission_indeterminate";
         return result;
     }
     if (!action_is_finite_pair(action) || invocation.accepted_action != action) {
@@ -197,9 +221,11 @@ action_dispatch_result air_hockey_action_dispatch_gate::dispatch(bt::instance& i
 
     emit("start", invocation, instance.tick_index, dispatching_node, action, result);
     try {
-        backend_.act_target({action[0], action[1]});
+        submitter_({action[0], action[1]});
     } catch (...) {
-        result.reason = "host_policy_rejected";
+        result.reason = "submission_indeterminate";
+        result.indeterminate = true;
+        indeterminate_jobs_.insert(job_id);
         emit("end", invocation, instance.tick_index, dispatching_node, action, result);
         return result;
     }
@@ -255,10 +281,13 @@ void air_hockey_action_dispatch_gate::emit(std::string_view phase,
          << serialised_action << ",\"action_digest\":\""
          << bt::event_log::hash64_hex(serialised_action) << '\"';
     if (phase == "end") {
-        data << ",\"status\":\"" << (result.accepted ? "accepted" : "rejected")
-             << "\",\"host_reached\":" << (result.accepted ? "true" : "false")
+        data << ",\"status\":\""
+             << (result.accepted ? "accepted" : (result.indeterminate ? "indeterminate" : "rejected"))
+             << "\",\"host_reached\":"
+             << ((result.accepted || result.indeterminate) ? "true" : "false")
              << ",\"validation_status\":\"accepted\",\"decision\":\""
-             << (result.accepted ? "accepted" : "rejected") << "\",\"reason\":\""
+             << (result.accepted ? "accepted" : (result.indeterminate ? "indeterminate" : "rejected"))
+             << "\",\"reason\":\""
              << bt::event_log::json_escape(result.reason) << "\",\"obsolete\":"
              << (result.obsolete ? "true" : "false");
     }

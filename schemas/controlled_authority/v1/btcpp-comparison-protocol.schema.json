@@ -12,7 +12,7 @@
   "properties": {
     "$schema": {"type": "string"},
     "schema_version": {"const": "controlled-authority.btcpp-comparison-protocol.v1"},
-    "protocol_id": {"const": "controlled-authority.btcpp-comparison.e1.v1"},
+    "protocol_id": {"enum": ["controlled-authority.btcpp-comparison.e1.v1", "controlled-authority.btcpp-comparison.e1.v2"]},
     "gate": {"const": "E1"},
     "status": {"const": "frozen"},
     "reader_language": {"const": "en-AU"},
@@ -36,16 +36,16 @@
       "items": {"type": "object", "required": ["runtime_id", "framework_lifecycle"], "additionalProperties": true}
     },
     "variants": {
-      "type": "array", "minItems": 4, "maxItems": 4,
+      "type": "array", "minItems": 4, "maxItems": 5,
       "items": {
         "type": "object",
         "required": ["variant_id", "manifest_label", "reader_label", "runtime_id", "authority_profile", "expected_outcome_source", "contract_ownership"],
         "properties": {
           "variant_id": {"type": "string", "minLength": 8},
-          "manifest_label": {"enum": ["MBT-ordinary", "BTCPP-ordinary", "MBT-full", "BTCPP-full"]},
+          "manifest_label": {"enum": ["MBT-ordinary", "BTCPP-ordinary", "MBT-full", "BTCPP-full", "BTCPP-correlated-v2"]},
           "reader_label": {"type": "string", "minLength": 16},
           "runtime_id": {"enum": ["muesli-bt", "behaviortree-cpp"]},
-          "authority_profile": {"enum": ["ordinary_asynchronous", "invocation_scoped"]},
+          "authority_profile": {"enum": ["ordinary_asynchronous", "invocation_scoped", "request_correlated"]},
           "expected_outcome_source": {"enum": ["B1", "B3"]},
           "contract_ownership": {"type": "string", "minLength": 12}
         },
@@ -98,7 +98,7 @@
       "type": "object",
       "required": ["exact_variants_required", "exact_schedule_scope_required", "paper_seed_first", "paper_seed_count", "maximum_full_obsolete_effects", "maximum_full_false_rejections", "maximum_full_trace_failures", "maximum_full_replay_mismatches", "ordinary_async_must_be_competent", "identical_seed_and_provider_digest_required", "manual_run_exclusion_allowed"],
       "properties": {
-        "exact_variants_required": {"const": ["MBT-ordinary", "BTCPP-ordinary", "MBT-full", "BTCPP-full"]},
+        "exact_variants_required": {"enum": [["MBT-ordinary", "BTCPP-ordinary", "MBT-full", "BTCPP-full"], ["MBT-ordinary", "BTCPP-ordinary", "MBT-full", "BTCPP-full", "BTCPP-correlated-v2"]]},
         "exact_schedule_scope_required": {"$ref": "#/$defs/allSchedules"},
         "paper_seed_first": {"const": 10000},
         "paper_seed_count": {"const": 128},
@@ -111,10 +111,13 @@
         "manual_run_exclusion_allowed": {"const": false}
       },
       "additionalProperties": false
-    }
+    },
+    "revision": {"type": "object", "required": ["derived_from_protocol_id", "derived_from_protocol_sha256", "original_results_known", "freeze_policy", "change_scope", "reference_policy", "original_baseline_label", "primary_native_comparison", "interpretation_unit"], "additionalProperties": true},
+    "mechanisms": {"type": "object", "required": ["BTCPP-ordinary", "BTCPP-correlated-v2", "BTCPP-full"], "additionalProperties": {"type": "object", "required": ["baseline_version", "framework_supplied", "adapter_supplied", "absent"]}}
   },
   "$defs": {
     "allSchedules": {"const": ["F01", "F02", "F03", "F04", "F05", "F06", "F07", "F08", "F09", "F10", "F11", "F12", "F13", "F14", "F15", "F16"]}
   },
+  "allOf": [{"if": {"properties": {"protocol_id": {"const": "controlled-authority.btcpp-comparison.e1.v2"}}}, "then": {"required": ["revision", "mechanisms"], "properties": {"variants": {"minItems": 5, "maxItems": 5}, "paper_gate": {"properties": {"exact_variants_required": {"const": ["MBT-ordinary", "BTCPP-ordinary", "MBT-full", "BTCPP-full", "BTCPP-correlated-v2"]}}}}}, "else": {"properties": {"variants": {"minItems": 4, "maxItems": 4, "items": {"properties": {"manifest_label": {"enum": ["MBT-ordinary", "BTCPP-ordinary", "MBT-full", "BTCPP-full"]}, "authority_profile": {"enum": ["ordinary_asynchronous", "invocation_scoped"]}}}}, "paper_gate": {"properties": {"exact_variants_required": {"const": ["MBT-ordinary", "BTCPP-ordinary", "MBT-full", "BTCPP-full"]}}}}}}],
   "additionalProperties": false
 }

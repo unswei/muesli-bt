@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -25,8 +26,8 @@ def load(path: Path) -> dict:
         return json.load(handle)
 
 
-def main() -> int:
-    protocol = load(PROTOCOL_PATH)
+def check_protocol(protocol_path: Path) -> None:
+    protocol = load(protocol_path)
     try:
         import jsonschema
     except ImportError:
@@ -38,7 +39,7 @@ def main() -> int:
 
     source = protocol["source_contract"]
     resolved = {
-        key: (PROTOCOL_PATH.parent / source[key]).resolve()
+        key: (protocol_path.parent / source[key]).resolve()
         for key in ("protocol", "schedule_catalogue", "fault_matrix", "common_task")
     }
     assert all(path.is_file() for path in resolved.values())
@@ -55,17 +56,16 @@ def main() -> int:
     assert protocol["paper_gate"]["exact_schedule_scope_required"] == all_schedules
 
     variants = protocol["variants"]
-    assert [variant["manifest_label"] for variant in variants] == [
-        "MBT-ordinary",
-        "BTCPP-ordinary",
-        "MBT-full",
-        "BTCPP-full",
-    ]
+    labels = ["MBT-ordinary", "BTCPP-ordinary", "MBT-full", "BTCPP-full"]
+    if protocol["protocol_id"].endswith(".v2"):
+        labels.append("BTCPP-correlated-v2")
+    assert [variant["manifest_label"] for variant in variants] == labels
+    assert protocol["paper_gate"]["exact_variants_required"] == labels
     runtime_profiles = {
         (variant["runtime_id"], variant["authority_profile"]): variant
         for variant in variants
     }
-    assert len(runtime_profiles) == 4
+    assert len(runtime_profiles) == len(labels)
     assert {
         variant["expected_outcome_source"] for variant in variants
     } == {"B1", "B3"}
@@ -84,7 +84,24 @@ def main() -> int:
     assert paper["paper_seed_count"] == 128
     assert protocol["generic_performance_lane"]["separate_from_authority_lane"] is True
 
-    print("controlled-authority BehaviorTree.CPP comparison protocol valid")
+
+def main() -> int:
+    check_protocol(PROTOCOL_PATH)
+    v2_path = PROTOCOL_PATH.with_name("protocol.v2.json")
+    check_protocol(v2_path)
+    v1, v2 = load(PROTOCOL_PATH), load(v2_path)
+    assert v2["variants"][:4] == v1["variants"]
+    for key in ("source_contract", "frameworks", "semantic_lane", "generic_performance_lane"):
+        assert v2[key] == v1[key]
+    assert v2["revision"]["derived_from_protocol_sha256"] == hashlib.sha256(PROTOCOL_PATH.read_bytes()).hexdigest()
+    assert v2["revision"]["original_results_known"] is True
+    assert v2["revision"]["original_baseline_label"] == "BTCPP-ordinary"
+    assert v2["variants"][-1]["variant_id"] == "btcpp-request-correlated-v2"
+    assert v2["variants"][-1]["expected_outcome_source"] == "B1"
+    assert "active-request-ID filtering" in v2["mechanisms"]["BTCPP-ordinary"]["absent"]
+    assert "admission deadline check" in v2["mechanisms"]["BTCPP-correlated-v2"]["adapter_supplied"]
+    assert "authority revalidation of the admitted proposal at dispatch" in v2["mechanisms"]["BTCPP-correlated-v2"]["absent"]
+    print("controlled-authority BehaviorTree.CPP comparison protocols v1 and v2 valid")
     return 0
 
 

@@ -29,6 +29,9 @@ muesli-bt
   `walking_target_dispatch` evidence. The runtime correlates dispatch with the
   accepted job generation and contexts, rechecks frame and target identity,
   and records host acceptance or rejection with a stable reason.
+- Added an indeterminate walking-target submission outcome. Exceptions and
+  uncertain acknowledgements now seal the request identity without retry and
+  emit `walking_target_dispatch` with `submission_indeterminate`.
 - Added a deterministic humanoid VLA evidence fixture covering an accepted and
   dispatched result, a moved-ball rejection and higher-priority pre-emption.
 - Added eight gate-controlled humanoid VLA runtime scenarios covering normal

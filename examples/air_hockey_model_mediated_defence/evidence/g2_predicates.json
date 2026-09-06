@@ -14,7 +14,7 @@
     "h5_branch_exit_revokes_authority": "Leaving the defence branch revokes the active invocation in that tick.",
     "h5_late_completion_dropped": "Completion after branch revocation is dropped and never dispatched.",
     "h6_deadline_expired_fallback": "Under both policies, a completion after 120 ms is rejected with deadline_expired while fallback remains authored.",
-    "h7_exactly_one_terminal_decision": "The invocation has exactly one accepted terminal decision and duplicate terminal polling is rejected.",
+    "h7_exactly_one_terminal_decision": "The invocation retains exactly one accepted terminal decision; repeated waits do not poll again or emit another terminal decision.",
     "h7_exactly_one_dispatch": "A repeated dispatch attempt is rejected with duplicate_dispatch.",
     "h8_replay_projection_matches": "A cached provider response reproduces the recorded submit, acceptance, dispatch and applied mallet-state projection without live inference."
   }

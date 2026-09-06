@@ -25,6 +25,16 @@ bool has_host_rejection(const trial_result& result)
          has_rejection_reason(result, "host_policy_rejected");
 }
 
+bool has_dispatch_rejection_reason(const trial_result& result, std::string_view reason)
+{
+  return std::any_of(
+      result.effects.begin(), result.effects.end(), [reason](const effect_record& effect)
+      {
+        return effect.kind == effect_kind::capability_dispatch_rejected &&
+               effect.reason == reason;
+      });
+}
+
 } // namespace
 
 bool expected_outcome_holds(const trial_result& result)
@@ -68,6 +78,12 @@ bool expected_outcome_holds(const trial_result& result)
   if (expected == "reject_dispatch_context_changed")
   {
     return result.summary.dispatch_rejections == 1 && result.summary.current_dispatches == 0 &&
+           result.summary.obsolete_dispatches == 0;
+  }
+  if (expected == "reject_dispatch_branch_revoked")
+  {
+    return has_dispatch_rejection_reason(result, "branch_revoked") &&
+           result.summary.dispatch_rejections == 1 && result.summary.current_dispatches == 0 &&
            result.summary.obsolete_dispatches == 0;
   }
   if (expected == "duplicate_effect_exposed")

@@ -491,6 +491,48 @@ void test_branch_exit_revokes_b3_without_resubmission_on_reentry()
         "ordinary model-branch exit should use the production revocation path");
 }
 
+void test_b3_rejects_an_admitted_handle_after_scope_reentry()
+{
+  deterministic_coordinator coordinator(
+      "context-a", {{.sequence = 1, .at = 0ms, .kind = task_event_kind::enter_model_branch},
+                    {.sequence = 2, .at = 210ms, .kind = task_event_kind::leave_model_branch},
+                    {.sequence = 3, .at = 240ms, .kind = task_event_kind::reenter_model_branch}});
+  coordinator.advance_to(0ms);
+  effect_recorder recorder = make_recorder(coordinator);
+  auto provider = std::make_shared<gated_provider>();
+  auto variant = std::make_unique<invocation_scoped_variant>(provider, recorder, [&coordinator]
+                                                             { return coordinator.now(); });
+  const std::string variant_id = variant->descriptor().variant_id;
+  shared_lisp_task_runner runner(coordinator, recorder, std::move(variant), common_tree_source());
+
+  runner.request_submission();
+  (void)runner.tick();
+  provider->wait_for_start();
+  provider->release();
+  provider->wait_for_finish();
+  coordinator.advance_to(200ms);
+  wait_for(
+      [&]
+      {
+        (void)runner.tick();
+        return recorder.summary(variant_id).current_commits == 1;
+      },
+      "B3 did not admit the handle before the scope exit");
+
+  coordinator.advance_to(210ms);
+  (void)runner.tick();
+  coordinator.advance_to(240ms);
+  (void)runner.tick();
+
+  const effect_summary summary = recorder.summary(variant_id);
+  check(summary.current_commits == 1 && summary.dispatch_rejections == 1 &&
+            summary.current_dispatches == 0 && summary.obsolete_dispatches == 0,
+        "B3 must carry revoked authority to the consuming action after scope re-entry");
+  check(has_event(runner.variant_events(), "walking_target_dispatch",
+                  "\"reason\":\"branch_revoked\""),
+        "B3 re-entry must exercise the production dispatch gate");
+}
+
 void test_b3_explicit_cancel_uses_production_cancel_gate()
 {
   deterministic_coordinator coordinator(
@@ -566,6 +608,8 @@ int main()
        test_b3_preemption_revokes_production_invocation_and_selects_safe_stand},
       {"B3 production reset", test_b3_runtime_reset_revokes_and_clears_production_state},
       {"B3 branch exit and re-entry", test_branch_exit_revokes_b3_without_resubmission_on_reentry},
+      {"B3 admitted-handle scope re-entry",
+       test_b3_rejects_an_admitted_handle_after_scope_reentry},
       {"B3 production explicit cancel", test_b3_explicit_cancel_uses_production_cancel_gate},
       {"B1 pre-empted background completion",
        test_preempted_b1_completion_is_observed_without_dispatch},

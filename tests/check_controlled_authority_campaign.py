@@ -110,10 +110,21 @@ def main() -> int:
             for stream in duplicate_full_manifest["canonical_streams"]
             if stream["kind"] == "variant"
         )
-        duplicate_evidence = (output / duplicate_variant_stream["path"]).read_text(
-            encoding="utf-8"
-        )
-        assert '"reason":"duplicate_terminal_result"' in duplicate_evidence
+        duplicate_evidence = [
+            json.loads(line)
+            for line in (output / duplicate_variant_stream["path"])
+            .read_text(encoding="utf-8")
+            .splitlines()
+            if line.strip()
+        ]
+        terminal_decisions = [
+            event
+            for event in duplicate_evidence
+            if event.get("type") == "vla_result"
+            and event.get("data", {}).get("decision") in {"accepted", "rejected"}
+        ]
+        assert len(terminal_decisions) == 1
+        assert terminal_decisions[0]["data"]["decision"] == "accepted"
 
         table = (output / "paper" / "controlled-authority-table.md").read_text(
             encoding="utf-8"

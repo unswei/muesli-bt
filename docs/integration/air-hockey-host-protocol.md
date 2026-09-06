@@ -136,8 +136,8 @@ identity, source age and
 exactly-once dispatch. Only proposals that pass those local checks emit the
 canonical `cap_call_start` and `cap_call_end` pair for the host-bound
 `cap.vla.action_chunk.v1` call. A locally rejected obsolete proposal therefore
-records no capability call. The admission-only mode exists solely as a WP10
-experimental mutant: it preserves structural and exactly-once checks but trusts
+records no capability call. The `admission_only` mode is the WP10
+**admit-and-trust** experimental mutant: it preserves structural and exactly-once checks but trusts
 the volatile authority of an admitted handle.
 
 ## errors and failure modes

@@ -31,7 +31,15 @@ fallback and safe-stand callbacks. A scheduled submission is queued with
 `request_submission()` and is issued only from the common model action. Result
 dispatch is deliberately separated from admission by a tick boundary. That
 boundary permits the controlled context-after-admission schedule without
-changing the Lisp tree.
+changing the Lisp tree. This is a campaign scheduling choice: production
+`vla-wait` admits inside its own tick, not in a global post-tick phase.
+
+The common model action returns `failure` after terminal rejection when no
+request remains active. The dispatch action returns `failure` for a rejected
+dispatch. In either case, the containing sequence fails and the reactive
+selector evaluates the authored fallback in that tick; fallback returns
+`running`. These action statuses belong to this task adapter, not to the
+boolean dispatch API itself.
 
 The timeout-only adapter makes one deadline terminal claim and requests
 best-effort cancellation. It deliberately does not check branch epoch,

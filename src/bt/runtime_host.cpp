@@ -1197,7 +1197,8 @@ walking_target_dispatch_result runtime_host::dispatch_walking_target(std::int64_
              << event_log::json_escape(current_context_id) << "\",\"action_frame\":\""
              << event_log::json_escape(invocation.action_frame) << "\",\"authority_state\":\""
              << authority_state_name(invocation.authority_state) << "\",\"decision\":\""
-             << (result.accepted ? "accepted" : "rejected") << "\",\"reason\":\""
+             << (result.accepted ? "accepted" : (result.indeterminate ? "indeterminate" : "rejected"))
+             << "\",\"reason\":\""
              << event_log::json_escape(result.reason) << "\",\"dispatch_source\":\""
              << event_log::json_escape(source) << "\",\"target\":" << target_serialised
              << ",\"context_match_required\":"
@@ -1225,6 +1226,9 @@ walking_target_dispatch_result runtime_host::dispatch_walking_target(std::int64_
     }
     if (invocation.walking_target_dispatched) {
         return reject("duplicate_dispatch", "runtime_structural");
+    }
+    if (invocation.walking_target_dispatch_indeterminate) {
+        return reject("submission_indeterminate", "runtime_structural");
     }
     if (invocation.acceptance_policy == vla_acceptance_policy::invocation_scoped) {
         const auto generation = inst->vla_generations.find(invocation.job_key);
@@ -1268,9 +1272,22 @@ walking_target_dispatch_result runtime_host::dispatch_walking_target(std::int64_
     try {
         result = walking_target_dispatcher_->dispatch(context, target);
     } catch (...) {
-        result = walking_target_dispatch_result{.accepted = false, .reason = "host_policy_rejected"};
+        result = walking_target_dispatch_result{
+            .accepted = false,
+            .reason = "submission_indeterminate",
+            .indeterminate = true};
     }
-    if (result.accepted) {
+    if (result.accepted && result.indeterminate) {
+        result = walking_target_dispatch_result{
+            .accepted = false,
+            .reason = "submission_indeterminate",
+            .indeterminate = true};
+    }
+    if (result.indeterminate) {
+        result.accepted = false;
+        result.reason = "submission_indeterminate";
+        invocation.walking_target_dispatch_indeterminate = true;
+    } else if (result.accepted) {
         result.reason.clear();
         invocation.walking_target_dispatched = true;
     } else if (result.reason != "robot_unstable" && result.reason != "invalid_pose" &&

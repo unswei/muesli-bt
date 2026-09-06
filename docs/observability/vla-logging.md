@@ -52,7 +52,7 @@ contains:
 - action frame and exact planar target `[x_m, y_m, yaw_rad]`;
 - target digest;
 - authority state;
-- `decision` (`accepted` or `rejected`) and stable `reason`; and
+- `decision` (`accepted`, `rejected` or `indeterminate`) and stable `reason`; and
 - `context_match_required`, which is normally `true`; and
 - `dispatch_source` (`runtime_structural`, `host_callback` or `unavailable`).
 
@@ -60,6 +60,9 @@ An accepted dispatch event is emitted only after the registered host callback
 reports that the walking-controller boundary accepted the target. Rejected or
 revoked VLA results do not produce accepted dispatch events. A second dispatch
 for the same invocation is rejected with `duplicate_dispatch`.
+An exception or uncertain host acknowledgement emits `indeterminate` with
+`submission_indeterminate`. The request identity is then sealed, so a later
+attempt cannot call the host again.
 `context_match_required=false` is evidence of an explicit host dispatch option.
 The core default remains `true`. The humanoid example permits the false value
 only for its deliberately unsafe T2a simulation profile.

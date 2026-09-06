@@ -24,17 +24,23 @@ and the example dispatch gate accept it.
 | Trial | Intervention | Expected result |
 | --- | --- | --- |
 | H1 | Timely current result | Commit and dispatch once. |
-| H2a | Context change, deadline-only baseline | Admit and dispatch one bounded obsolete action in the fake host. |
+| H2a | Context change, deadline-only baseline | Admit and dispatch one bounded obsolete action. |
 | H2b | Same context change, invocation-scoped | Reject with `context_changed`; no obsolete dispatch. |
 | H3 | Replacement request | Revoke generation one; dispatch generation two. |
 | H4 | Context change after commit | Reject at the dispatch gate before any host capability call. |
 | H5 | Defence branch exit | Revoke authority and drop the late completion. |
 | H6 | Completion after 120 ms, both policies | Reject with `deadline_expired`; retain fallback. |
-| H7 | Duplicate terminal polling and dispatch | Record one accepted decision and one host call; reject both duplicates. |
+| H7 | Repeated terminal wait and duplicate dispatch | Retain one terminal decision without another provider poll; reject duplicate dispatch. |
 | H8 | Recorded-provider replay | Consume the cached response and reproduce the decision, dispatch and applied mallet-state projection without live inference. |
 
-H2a is a deliberate research baseline and runs only against the bounded fake
-host. Every invocation-scoped row records zero accepted obsolete dispatches.
+G2 runs H2a against the bounded fake host; G5 and G6 reuse the fixture in
+MuJoCo simulation. H2a explicitly combines `deadline_only` admission with the
+adapter's `admission_only` dispatch mode. The result therefore passes the
+arrival deadline check and is forwarded without dispatch authority
+revalidation. This is the deadline-only diagnostic treatment; WP10's separate
+admit-and-trust treatment uses invocation-scoped admission. The shared dispatch
+gate still defaults to `revalidate`. Every invocation-scoped G2 row records
+zero accepted obsolete dispatches.
 
 Build and run Gate G2 from the repository root:
 
@@ -50,6 +56,61 @@ The runner starts a fresh mode-`0600` fake-host socket for every scenario. It
 checks every predicate declared in `evidence/g2_predicates.json` and verifies
 that the matched BT sources have no structural drift.
 
+## rejection statuses and recovery timing
+
+The checked-in air-hockey trees stage hold or current-context recovery before
+`vla-wait` on every waiting tick. Their `seq` nodes restart from the first
+child on each tick. Recovery therefore uses the latest host-published public
+observation before the admission or dispatch decision in that tick.
+
+| Rejection boundary | Leaf and sequence result | Root and recovery timing |
+| --- | --- | --- |
+| Admission | `vla-wait` returns `FAILURE`; the inner wait/dispatch sequence fails; `air-hockey-result-rejected` returns `RUNNING`. | The root returns `RUNNING`. Recovery has already been staged in that tick. |
+| Dispatch gate | The gate reports `accepted=false`, but the authored `air-hockey-dispatch` callback returns `SUCCESS`; its sequence succeeds. | The root returns `SUCCESS`. The admission-rejection handler is not entered; recovery has already been staged. |
+
+The dispatch callback status describes completion of the gate attempt, not
+controller acceptance. Acceptance must be read from the gate result and
+canonical capability evidence. The H2b, H4, P8 and P10 tests assert these
+separate statuses. They intentionally preserve the existing tree and callback
+behaviour used by the recorded campaigns.
+
+If the synchronous host call throws or its acknowledgement is otherwise lost,
+the gate records `submission_indeterminate` and seals that request identity.
+The gate rejects later attempts locally because it cannot establish that the
+first hand-off was not accepted. Retrying requires an idempotent downstream
+interface or independent proof of non-acceptance.
+
+The P10 context intervention changes the host observation after recovery has
+been staged and consumes the pending recovery command while advancing the
+host. After a rejected dispatch, the harness explicitly ticks the tree once
+more to stage recovery from that new observation, then advances control.
+That extra tick is part of the fixture; dispatch rejection itself does not
+cause a fallback transition. The native check asserts this refresh timing.
+
+The live public-displacement context policy already uses an episode-qualified,
+monotonically increasing revision. A target path A → B → A advances
+`context-0001` → `context-0002` → `context-0003`; returning to the same target
+cannot restore the old token. The WP11 host test covers this return case.
+
+The H7 conformance assertion reflects the current terminal latch: a retained
+accepted job returns `SUCCESS` from `vla-wait` without another provider poll,
+blackboard write or terminal decision. The previous assertion incorrectly
+expected a second terminal rejection event. This is a test-only correction.
+
+The 5 September 2026 H2a correction explicitly selects the baseline dispatch
+mode. Previously, H2a inherited dispatch revalidation and rejected its expected
+obsolete command, while an older release binary passed. The rebuilt native
+runner now passes all nine G2 scenarios. Fresh schema-valid canonical traces
+record one accepted obsolete command for H2a and no accepted command for H2b.
+No shared runtime or dispatch-gate implementation changed. The patched Linux
+runner also passes G2, all four G5 MuJoCo scenarios and the full G6 campaign.
+G6 records 26 deadline-only obsolete dispatches, zero invocation-scoped
+obsolete dispatches and 26/26 learned-provider saves. Operational tick p99 is
+8.904 ms; one of 998 ticks exceeds 20 ms, within the frozen gate's 1% limit.
+The WP7/WP8/WP10 paper drivers use separate scenario functions. See the
+[correction and rerun record](../../docs/project/invocation-authority-contract-reconciliation.md#h2a-follow-up-correction)
+for source, binary and evidence hashes.
+
 ## wp3 analysis and reproducibility
 
 Run the complete local Gate G3 check with:
@@ -63,8 +124,11 @@ The check generates eight synthetic runs in four matched pairs inside a
 temporary directory. It validates immutable raw artefact hashes, the public
 and privileged field boundary, manifests, canonical events, cross-event traces
 and recorded-provider replay. It then regenerates integrity counts,
-obsolete-target motion, exact binomial intervals, paired bootstrap intervals,
-table rows, plot fields, overlay timelines and SVG overlays.
+obsolete-target motion, legacy interval fields, table rows, plot fields,
+overlay timelines and SVG overlays. Those synthetic checks exercise the
+analysis machinery; they do not establish independence for repeated paper
+scenarios. The [reporting revision](../../docs/examples/air-hockey-reporting-revision.md)
+supersedes row-level uncertainty in the historical WP8--WP11 reports.
 
 To exercise the two-stage workflow explicitly:
 
@@ -183,7 +247,7 @@ docker run --rm --cpus 2 --memory 8g --ipc host \
     --out /evidence/campaign
 ```
 
-The passing campaign ran H1--H8 once for each of 26 engineering shots (234
+The original WP6 campaign ran H1--H8 once for each of 26 engineering shots (234
 runs), plus timely, boundary and stale delay calibrations. It recorded 26/26
 current results, 26 context-change rejections, exactly 26 deadline-only
 obsolete dispatches, zero invocation-scoped obsolete dispatches and 26 fallback
@@ -355,10 +419,19 @@ The passing campaign used image
 `sha256:d7058dcb76c5e7a347d3d03481fc84908ac15aa1052676e03e1b24433c4fa3a4`).
 All 228 recovery pairs and all 684 reaggregated bundles passed. Recovery
 dispatched no obsolete action and emitted no duplicate terminal decision. It
-saved 150/228 shots (0.6579), compared with 207/228 (0.9079) for the unsafe
+saved 150/228 scenarios (0.6579), compared with 207/228 (0.9079) for the
 deadline-only baseline and 3/228 (0.0132) for hold-position fallback. Recovery
 BT tick p99 was 5.879 ms over 20,228 samples; 26 samples exceeded 20 ms and the
 maximum was 105.456 ms. Learned inference p95 was 0.249 ms over 12 samples.
+
+The 228 scenarios comprise 72 underlying shots at three deterministic delays
+(216 cases) plus 12 learned-model cases reusing selected shots. Recovery lost
+57 saves, exactly 25 percentage points, against deadline-only. The pooled
+rate weights scenarios equally, so the 12 reused shots receive more weight.
+The [reporting revision](../../docs/examples/air-hockey-reporting-revision.md)
+separates the provider subsets, preserves shot pairing and replaces row-level
+intervals with whole-shot resampling. Obsolescence means loss of authority;
+it does not establish that a command is useless.
 
 The campaign is retained on Marvin at
 `/home/oliver/experiments/muesli-air-hockey/wp8-recovery-thread-limited-c0ec89e-1b6bbbb/evidence/campaign`.
@@ -381,12 +454,21 @@ the same tracking reacquisition: always assign a new context, assign a new
 context above 0.10 normalised public-target displacement, or assign one above
 0.20 displacement. The policy sees only public observation indices 16--18.
 
-The study predeclares 0.10 as the downstream usefulness tolerance. It reports
-context invalidations, obsolete dispatches above that reference tolerance,
-rejections at or below it, and save rate. Twenty-four shots are selected by
+The historical protocol names 0.10 a downstream usefulness tolerance. It is
+the chosen reference context rule, not an independent usefulness oracle.
+Report context invalidations, above-reference dispatches and at/below-reference
+rejections as agreement with that rule. Report observed saves separately.
+Twenty-four shots are selected by
 SHA-256 shot-identifier order and crossed with the existing 50, 80 and 110 ms
 delays, giving 72 matched cases and 216 policy runs. Thresholds and selection
 were frozen before campaign outcomes were inspected.
+
+The 0.10 rule necessarily agrees with its own threshold labels. It and the
+0.20 rule both saved 60/72 scenarios, although the latter dispatched 27
+above-reference proposals. Always invalidating rejected 45 at/below-reference
+proposals and saved 51/72. These task outcomes do not independently label each
+proposal's usefulness. The 72 cases share 24 shots; row-level binomial
+intervals in the historical summary are superseded by the reporting revision.
 
 Check the frozen protocol and both native authority branches from the
 repository root:
@@ -422,7 +504,7 @@ and directories to modes `0444` and `0555` respectively.
 WP10 isolates the race between result admission and capability use. The frozen
 protocol crosses two dispatch policies with context change, reactive owner
 pre-emption and a no-change control over the same deterministic 24-shot subset.
-The admission-only mutant trusts a handle after admission. The two-gate runtime
+The admit-and-trust mutant (implementation ID `admission_only`) trusts a handle after admission. The two-gate runtime
 revalidates the handle immediately before the effect. Both arms then use the
 current-context recovery tree.
 
@@ -446,6 +528,12 @@ control-flow authority and obsolete capability calls; its recovery branch may
 independently choose the same numerical target. `run_wp10.py seal` writes and
 verifies a compressed backup before making a passing campaign read-only.
 
+There are 24 no-change controls per policy. Across the two disturbance arms,
+admit-and-trust made 48 obsolete submissions and two-gate made zero. Each
+disturbance arm contains 24 distinct shots paired across policies; the three
+arms reuse those shots. The reporting revision audits the per-arm bootstrap
+and suppresses binomial generalisation from this fixed catalogue.
+
 ## wp11 live-provider workload
 
 WP11 tests whether authority loss occurs under a live asynchronous workload,
@@ -463,7 +551,7 @@ a shadow proposal provider. There are no blackouts or replacement steps. The
 host starts a new context only when the visible public puck moves more than
 0.10 normalised units from the current context anchor. Provider outputs and
 delivery times are captured once, then the immutable record is replayed under
-deadline-only, admission-only and two-gate authority. The study estimates the
+deadline-only, admission-context-only and two-gate authority. The study estimates the
 incidence of natural authority loss; it is not a closed-loop comparison of the
 three policies.
 
@@ -490,6 +578,24 @@ python examples/air_hockey_model_mediated_defence/run_wp11.py run \
 contains all three policy decisions over that same record. A passing campaign
 can be sealed with `run_wp11.py seal`, which writes a checksum manifest and a
 compressed backup outside the campaign directory.
+
+The [reporting revision](../../docs/examples/air-hockey-reporting-revision.md)
+accounts for all 896 outputs. Context history gives 690 early losses, 72 late
+losses, 104 unchanged-context controls and 30 outputs without an active
+admission opportunity. Of the 30, 24 arrived after the terminal boundary and
+six first became eligible at that inactive boundary. Three of the 104 controls
+were admitted while active but reached dispatch at the terminal boundary;
+the other 101 dispatched under every replay policy. Thus 762/896 (85.0%) lost
+context authority and 101/896 (11.3%) dispatched in two-gate shadow replay.
+Neither fraction measures closed-loop recovery occupancy.
+
+Boundary intervals and scheduled-cycle overruns have different definitions.
+The 2,155 intervals include each episode's start-to-first boundary and its
+final terminal boundary: p95 was 24.07 ms and 1,029/2,155 (47.75%) exceeded
+20 ms. Completion at or after the next scheduled cycle start occurred in
+35/2,155 cycles (1.62%). Excluding the 24 startup intervals gives a 23.99 ms
+p95 and 1,018/2,131 (47.77%) above 20 ms. No post-terminal drain interval is
+included. These measures describe this captured shared-provider workload.
 
 The superseded first harness stepped all 24 environments serially. Its median
 control boundary was 70.24 ms rather than the frozen 20 ms, so that run is not
@@ -541,3 +647,32 @@ for the lifecycle and field boundary.
 - `provider/`: fixed and hash-bound ACRA-export provider adapters;
 - `container/`: the pinned WP4 lock, requirements and joint Dockerfile;
 - `tests/`: the gate-controlled C++ scenario harness.
+
+## wp12 live closed-loop comparison
+
+WP12 runs each policy in its own closed loop: accepted model commands affect
+the simulator and subsequent model requests use the resulting public
+observations. It reuses WP11's frozen provider and 24 initial conditions,
+monotonic context rule and current-context recovery. A one-step model command
+and the simulator's initial five-step hold have explicit, separate semantics.
+
+The frozen design contains three balanced replicate blocks and 216 evaluation
+episodes, following a separate 72-episode engineering pilot. Two-gate versus
+admission-context-only is the primary contrast. Saves, actual obsolete submissions,
+accepted-command frequency and applied recovery occupancy are reported by
+policy and block. Shot-cluster intervals are conditional on the captured
+provider cohorts and do not establish task-performance equivalence.
+
+The campaign completed on 5 September 2026: all 216 evaluation episodes and
+their policy/physics replays passed. Deadline-only, admission-context-only and two-gate
+saved 37/72, 53/72 and 62/72 shots, with 615, 465 and zero obsolete submissions.
+Two-gate increased saves by 12.5 percentage points against admission-context-only
+(conditional 95% shot-cluster interval [2.8, 23.6]), while increasing recovery
+occupancy from 63.9% to 71.1% and reducing accepted commands from 14.190 to
+10.818 per simulated second. These results are conditional on the selected
+shots and captured queues; the study does not establish equivalence or isolate
+the benefit of model use over recovery alone.
+
+See [the full WP12 method and commands](../../docs/examples/air-hockey-live-closed-loop.md).
+The protocol is `configs/wp12_closed_loop_protocol.json`; the independent
+runner is `run_wp12.py`. Historical WP11 shadow evidence is retained.

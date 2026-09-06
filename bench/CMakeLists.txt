@@ -182,13 +182,22 @@ if (MUESLI_BT_BENCH_WITH_BTCPP AND MUESLI_BT_BUILD_CONTROLLED_AUTHORITY_EXPERIME
         "${CMAKE_SOURCE_DIR}/tests/check_controlled_authority_btcpp_events.py"
         "$<TARGET_FILE:muesli_bt_controlled_authority_btcpp_tests>"
     )
-    add_test(
-      NAME muesli_bt_controlled_authority_btcpp_campaign
-      COMMAND
-        "${Python3_EXECUTABLE}"
-        "${CMAKE_SOURCE_DIR}/tests/check_controlled_authority_btcpp_campaign.py"
-        "$<TARGET_FILE:muesli_bt_controlled_authority_btcpp_campaign>"
-    )
+    if (MUESLI_BT_JSONSCHEMA_IMPORT_RESULT EQUAL 0)
+      add_test(
+        NAME muesli_bt_controlled_authority_btcpp_campaign
+        COMMAND
+          "${Python3_EXECUTABLE}"
+          "${CMAKE_SOURCE_DIR}/tests/check_controlled_authority_btcpp_campaign.py"
+          "$<TARGET_FILE:muesli_bt_controlled_authority_btcpp_campaign>"
+      )
+      add_test(
+        NAME muesli_bt_controlled_authority_handoff_campaign
+        COMMAND
+          "${Python3_EXECUTABLE}"
+          "${CMAKE_SOURCE_DIR}/tests/check_controlled_authority_handoff_campaign.py"
+          "$<TARGET_FILE:muesli_bt_controlled_authority_btcpp_campaign>"
+      )
+    endif ()
   endif ()
 endif ()
 

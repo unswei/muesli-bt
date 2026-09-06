@@ -245,7 +245,7 @@ identity with 0.10 and 0.20 displacement equivalence thresholds. The selected
 outcome, and crossed with the three existing service delays.
 
 WP10 isolates authority loss after admission. Its frozen 24-shot campaign
-crosses admission-only and two-gate dispatch with a context change, reactive
+crosses admit-and-trust and two-gate dispatch with a context change, reactive
 owner pre-emption and a no-change control, for 144 treatment runs. Every result
 is admitted before the scheduled intervention. The runner then measures
 obsolete capability calls and, for context change, paired mallet-trajectory

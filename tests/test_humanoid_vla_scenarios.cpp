@@ -139,6 +139,7 @@ class manual_clock final : public bt::clock_interface
 {
 public:
   std::chrono::steady_clock::time_point now() const override { return now_; }
+  void advance(std::chrono::milliseconds elapsed) { now_ += elapsed; }
 
 private:
   std::chrono::steady_clock::time_point now_{std::chrono::seconds(100)};
@@ -276,10 +277,28 @@ public:
     ++calls;
     last_context = context;
     last_target = target;
-    return {.accepted = true, .reason = {}};
+    if (during_submission)
+    {
+      during_submission();
+    }
+    if (throw_on_submission)
+    {
+      throw std::runtime_error("controller acknowledgement lost");
+    }
+    if (response.accepted)
+    {
+      ++accepted_commands;
+      accepted_jobs.push_back(context.job_id);
+    }
+    return response;
   }
 
+  bt::walking_target_dispatch_result response{.accepted = true, .reason = {}};
+  std::function<void()> during_submission;
+  bool throw_on_submission = false;
   std::size_t calls = 0;
+  std::size_t accepted_commands = 0;
+  std::vector<std::uint64_t> accepted_jobs;
   bt::walking_target_dispatch_context last_context;
   bt::walking_target last_target;
 };
@@ -337,6 +356,16 @@ public:
     host_state_.ball_context_id = context_id;
     put("ball-context", bt::bb_value{std::move(context_id)});
   }
+
+  // The host publishes a new revision even when the physical observation
+  // returns to an earlier value. The runtime compares the opaque revision.
+  void publish_ball_revision(std::int64_t revision)
+  {
+    host_state_.ball_context_id = std::to_string(revision);
+    put("ball-context", bt::bb_value{revision});
+  }
+
+  void advance_time(std::chrono::milliseconds elapsed) { clock_.advance(elapsed); }
 
   bt::status tick() { return host_.tick_instance(instance_handle_); }
 
@@ -711,6 +740,238 @@ void test_emergency_interruption()
         "emergency interruption should emit rejected dispatch evidence");
 }
 
+
+std::uint64_t accept_request(scenario_rig& rig, const std::shared_ptr<completion_gate>& gate)
+{
+  check(rig.tick() == bt::status::running, "scenario should submit a request");
+  const std::uint64_t job_id = rig.only_job_id();
+  adopt_running_invocation(rig, job_id);
+  gate->wait_for_start();
+  gate->release();
+  wait_for_authority(rig, job_id, bt::vla_authority_state::accepted);
+  return job_id;
+}
+
+void test_context_return_before_admission()
+{
+  for (const bool reject_at_middle : {false, true})
+  {
+    auto gate = std::make_shared<completion_gate>();
+    scenario_rig rig(kBaseTree, {gate}, "humanoid-context-return-admission");
+    rig.publish_ball_revision(1);
+    check(rig.tick() == bt::status::running, "context-return case should submit at revision one");
+    const std::uint64_t job_id = rig.only_job_id();
+    adopt_running_invocation(rig, job_id);
+    gate->wait_for_start();
+
+    rig.put("state", bt::bb_value{std::vector<double>{0.4, 0.4, 0.4}});
+    rig.publish_ball_revision(2);
+    if (reject_at_middle)
+    {
+      gate->release();
+      wait_for_authority(rig, job_id, bt::vla_authority_state::rejected);
+    }
+    rig.put("state", bt::bb_value{std::vector<double>{0.0, 0.0, 0.0}});
+    rig.publish_ball_revision(3);
+    gate->release();
+    wait_for_authority(rig, job_id, bt::vla_authority_state::rejected);
+
+    check(rig.invocation(job_id).authority_reason == "context_changed",
+          "physical A-B-A must not restore a request captured at revision one");
+    check(rig.instance().bb.get("approach-action") == nullptr,
+          "context return must not publish an obsolete action");
+    check(event_count(rig.host().events(), "vla_result",
+                      {"\"job_id\":\"" + std::to_string(job_id) + "\"",
+                       "\"decision\":\"rejected\""}) == 1,
+          "a terminal rejection must remain unique after context return");
+    check(rig.dispatcher().calls == 0, "obsolete admission must not call the controller");
+  }
+}
+
+void test_context_return_after_admission()
+{
+  auto first = std::make_shared<completion_gate>();
+  auto next = std::make_shared<completion_gate>();
+  next->action_value = 0.35;
+  scenario_rig rig(kBaseTree, {first, next}, "humanoid-context-return-dispatch");
+  rig.publish_ball_revision(1);
+  const std::uint64_t old_job = accept_request(rig, first);
+
+  for (const std::int64_t revision : {2, 3})
+  {
+    const double observed_position = revision == 2 ? 0.4 : 0.0;
+    rig.put("state", bt::bb_value{std::vector<double>{observed_position, observed_position,
+                                                    observed_position}});
+    rig.publish_ball_revision(revision);
+    const auto result = rig.host().dispatch_walking_target(
+        rig.instance().instance_handle, old_job, 904, accepted_target(0.25));
+    check(!result.accepted && result.reason == "context_changed",
+          "a rejected dispatch at B must stay invalid on physical return to A");
+  }
+  check(rig.dispatcher().calls == 0, "both obsolete dispatch attempts must stop before the host");
+  check(event_count(rig.host().events(), "walking_target_dispatch",
+                    {"\"reason\":\"context_changed\""}) == 2,
+        "each rejected attempt must record the context decision");
+
+  rig.put("approach-job", bt::bb_value{std::monostate{}});
+  const std::uint64_t new_job = accept_request(rig, next);
+  check(new_job != old_job && rig.invocation(new_job).generation == 2,
+        "a new request at the returned physical context needs a new request identity");
+  const auto result = rig.host().dispatch_walking_target(
+      rig.instance().instance_handle, new_job, 904, accepted_target(0.35));
+  check(result.accepted && rig.dispatcher().accepted_commands == 1 &&
+            rig.dispatcher().last_context.captured_context_id == "3",
+        "a fresh request at revision three must make progress");
+}
+
+void test_dispatch_rejected_attempt_retry()
+{
+  auto gate = std::make_shared<completion_gate>();
+  scenario_rig rig(kBaseTree, {gate}, "humanoid-dispatch-retry");
+  const std::uint64_t job_id = accept_request(rig, gate);
+  rig.dispatcher().response = {.accepted = false, .reason = "walking_controller_rejected"};
+  const auto rejected = rig.host().dispatch_walking_target(
+      rig.instance().instance_handle, job_id, 905, accepted_target(0.25));
+  check(!rejected.accepted && rig.dispatcher().calls == 1 &&
+            rig.dispatcher().accepted_commands == 0 && !rig.invocation(job_id).walking_target_dispatched,
+        "a rejected no-effect attempt must leave accepted-command authority unconsumed");
+
+  rig.dispatcher().response = {.accepted = true, .reason = {}};
+  rig.set_ball_context("ball-B");
+  const auto stale_retry = rig.host().dispatch_walking_target(
+      rig.instance().instance_handle, job_id, 905, accepted_target(0.25));
+  check(!stale_retry.accepted && stale_retry.reason == "context_changed" &&
+            rig.dispatcher().calls == 1,
+        "a retry must revalidate the latest published context before calling the host");
+
+  // Opaque identity equality is the compatibility policy, not irrevocable
+  // invalidation. Monotonic revision conformance is checked separately above.
+  rig.set_ball_context("ball-A");
+  const auto accepted = rig.host().dispatch_walking_target(
+      rig.instance().instance_handle, job_id, 905, accepted_target(0.25));
+  const auto duplicate = rig.host().dispatch_walking_target(
+      rig.instance().instance_handle, job_id, 905, accepted_target(0.25));
+  check(accepted.accepted && !duplicate.accepted && duplicate.reason == "duplicate_dispatch" &&
+            rig.dispatcher().calls == 2 && rig.dispatcher().accepted_commands == 1,
+        "two controller attempts may yield only one accepted command for a request");
+  check(event_count(rig.host().events(), "walking_target_dispatch",
+                    {"\"dispatch_source\":\"host_callback\""}) == 2 &&
+            event_count(rig.host().events(), "walking_target_dispatch",
+                        {"\"decision\":\"accepted\""}) == 1,
+        "canonical evidence must distinguish host attempts from accepted commands");
+}
+
+void test_indeterminate_dispatch_is_not_retried()
+{
+  auto gate = std::make_shared<completion_gate>();
+  scenario_rig rig(kBaseTree, {gate}, "humanoid-dispatch-indeterminate");
+  const std::uint64_t job_id = accept_request(rig, gate);
+  rig.dispatcher().throw_on_submission = true;
+
+  const auto uncertain = rig.host().dispatch_walking_target(
+      rig.instance().instance_handle, job_id, 909, accepted_target(0.25));
+  check(!uncertain.accepted && uncertain.indeterminate &&
+            uncertain.reason == "submission_indeterminate" &&
+            rig.invocation(job_id).walking_target_dispatch_indeterminate,
+        "a lost acknowledgement must seal the request as indeterminate");
+
+  rig.dispatcher().throw_on_submission = false;
+  const auto retry = rig.host().dispatch_walking_target(
+      rig.instance().instance_handle, job_id, 909, accepted_target(0.25));
+  check(!retry.accepted && !retry.indeterminate &&
+            retry.reason == "submission_indeterminate" &&
+            rig.dispatcher().calls == 1 && rig.dispatcher().accepted_commands == 0,
+        "an indeterminate submission must not reach the host again");
+  check(event_count(rig.host().events(), "walking_target_dispatch",
+                    {"\"decision\":\"indeterminate\"",
+                     "\"reason\":\"submission_indeterminate\""}) == 1,
+        "canonical evidence must distinguish the indeterminate host outcome");
+}
+
+void test_dispatch_before_revocation()
+{
+  auto gate = std::make_shared<completion_gate>();
+  scenario_rig rig(kBaseTree, {gate}, "humanoid-dispatch-before-revocation");
+  const std::uint64_t job_id = accept_request(rig, gate);
+  const auto accepted = rig.host().dispatch_walking_target(
+      rig.instance().instance_handle, job_id, 906, accepted_target(0.25));
+  check(accepted.accepted && rig.dispatcher().accepted_commands == 1,
+        "the current owner may synchronously submit one accepted command");
+
+  bt::services services = rig.services();
+  bt::halt_subtree(rig.instance(), rig.host().callbacks(), services,
+                   rig.invocation(job_id).authority_node, "revocation after accepted command");
+  const auto later = rig.host().dispatch_walking_target(
+      rig.instance().instance_handle, job_id, 906, accepted_target(0.25));
+  check(!later.accepted && !rig.invocation(job_id).dispatch_authority_active &&
+            rig.invocation(job_id).walking_target_dispatched &&
+            rig.dispatcher().calls == 1 && rig.dispatcher().accepted_commands == 1,
+        "later revocation prevents further use but cannot retract an accepted command");
+}
+
+void test_dispatch_linearisation_time()
+{
+  for (const bool expires_before_submission : {true, false})
+  {
+    auto gate = std::make_shared<completion_gate>();
+    scenario_rig rig(kBaseTree, {gate}, "humanoid-dispatch-linearisation-time");
+    const std::uint64_t job_id = accept_request(rig, gate);
+    if (expires_before_submission)
+    {
+      rig.advance_time(6000ms);
+    }
+    else
+    {
+      // Model time spent inside the controller hand-off without sleeping or
+      // publishing any new authority state. Local authorisation has occurred.
+      rig.dispatcher().during_submission = [&rig] { rig.advance_time(6000ms); };
+    }
+    const auto result = rig.host().dispatch_walking_target(
+        rig.instance().instance_handle, job_id, 908, accepted_target(0.25));
+    if (expires_before_submission)
+    {
+      check(!result.accepted && result.reason == "deadline_expired" && rig.dispatcher().calls == 0,
+            "expiry before the final gate must prevent controller submission");
+    }
+    else
+    {
+      check(result.accepted && rig.dispatcher().accepted_commands == 1,
+            "the deadline gates local submission, not later controller acknowledgement");
+    }
+  }
+}
+
+void test_successive_request_dispatches()
+{
+  auto first = std::make_shared<completion_gate>();
+  auto next = std::make_shared<completion_gate>();
+  next->action_value = 0.35;
+  scenario_rig rig(kBaseTree, {first, next}, "humanoid-successive-request-dispatches");
+  const std::uint64_t first_job = accept_request(rig, first);
+  const auto first_dispatch = rig.host().dispatch_walking_target(
+      rig.instance().instance_handle, first_job, 907, accepted_target(0.25));
+  check(first_dispatch.accepted, "the first request should dispatch once");
+  check(!rig.host().dispatch_walking_target(
+             rig.instance().instance_handle, first_job, 907, accepted_target(0.25)).accepted,
+        "duplicate use of the first request must not dispatch again");
+
+  rig.put("approach-job", bt::bb_value{std::monostate{}});
+  const std::uint64_t next_job = accept_request(rig, next);
+  const auto next_dispatch = rig.host().dispatch_walking_target(
+      rig.instance().instance_handle, next_job, 907, accepted_target(0.35));
+  check(next_dispatch.accepted && next_job != first_job &&
+            rig.invocation(next_job).generation == 2,
+        "a successful request must not consume authority belonging to the next request");
+  check(!rig.host().dispatch_walking_target(
+             rig.instance().instance_handle, next_job, 907, accepted_target(0.35)).accepted,
+        "duplicate use of the second request must not dispatch again");
+  check(rig.dispatcher().calls == 2 && rig.dispatcher().accepted_commands == 2 &&
+            rig.dispatcher().accepted_jobs == std::vector<std::uint64_t>{first_job, next_job},
+        "the same instance and logical slot permit one accepted command per request identity");
+  check(event_count(rig.host().events(), "vla_result", {"\"decision\":\"accepted\""}) == 2,
+        "each request must have its own terminal admission decision");
+}
+
 using test_fn = void (*)();
 
 const std::vector<std::pair<std::string_view, test_fn>> kTests = {
@@ -723,6 +984,13 @@ const std::vector<std::pair<std::string_view, test_fn>> kTests = {
     {"branch_halt", test_branch_halt},
     {"re_entry", test_re_entry},
     {"emergency_interruption", test_emergency_interruption},
+    {"context_return_before_admission", test_context_return_before_admission},
+    {"context_return_after_admission", test_context_return_after_admission},
+    {"dispatch_rejected_attempt_retry", test_dispatch_rejected_attempt_retry},
+    {"indeterminate_dispatch_is_not_retried", test_indeterminate_dispatch_is_not_retried},
+    {"dispatch_before_revocation", test_dispatch_before_revocation},
+    {"dispatch_linearisation_time", test_dispatch_linearisation_time},
+    {"successive_request_dispatches", test_successive_request_dispatches},
 };
 
 int run_test(std::string_view requested)

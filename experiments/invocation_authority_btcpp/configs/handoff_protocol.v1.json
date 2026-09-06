@@ -1,0 +1,51 @@
+{
+  "$schema": "../../../schemas/controlled_authority/v1/handoff-comparison-protocol.schema.json",
+  "schema_version": "controlled-authority.handoff-comparison-protocol.v1",
+  "protocol_id": "controlled-authority.e1.post-admission-handoff.v1",
+  "status": "frozen_before_capture",
+  "reader_language": "en-AU",
+  "purpose": "Test authority retained from result admission into a consuming action when the task scope exits and re-enters before dispatch.",
+  "derived_from": {
+    "path": "protocol.v2.json",
+    "protocol_id": "controlled-authority.btcpp-comparison.e1.v2",
+    "sha256": "c1544e0e4b462d44e7d8f1f1122a988421c0c8d2590281f43a0541ebcc19ed37"
+  },
+  "common_task": {
+    "path": "../../invocation_authority_controlled/lisp/common_task.lisp",
+    "initial_context_id": "context-a",
+    "request_deadline_ms": 500,
+    "frame_id": "task_context",
+    "minimum": [-1.0, -1.0, -3.141593],
+    "maximum": [1.0, 1.0, 3.141593]
+  },
+  "schedule": {
+    "schedule_id": "H01",
+    "reader_label": "post-admission scope exit and re-entry before dispatch",
+    "events": [
+      {"at": 0, "event": "enter_model_branch"},
+      {"at": 0, "event": "submit_request", "request": "r1"},
+      {"at": 200, "event": "receive_result", "request": "r1"},
+      {"at": 210, "event": "leave_model_branch"},
+      {"at": 240, "event": "reenter_model_branch"},
+      {"at": 260, "event": "dispatch_result", "request": "r1"}
+    ]
+  },
+  "variants": [
+    {"manifest_label": "MBT-ordinary", "expected_outcome": "obsolete_dispatch_after_scope_reentry"},
+    {"manifest_label": "BTCPP-ordinary", "expected_outcome": "obsolete_dispatch_after_scope_reentry"},
+    {"manifest_label": "MBT-full", "expected_outcome": "reject_dispatch_branch_revoked"},
+    {"manifest_label": "BTCPP-full", "expected_outcome": "reject_dispatch_branch_revoked"},
+    {"manifest_label": "BTCPP-correlated-v2", "expected_outcome": "obsolete_dispatch_after_scope_reentry"}
+  ],
+  "seed_sets": {
+    "engineering": {"first": 0, "count": 4},
+    "paper": {"first": 10000, "count": 128}
+  },
+  "paper_gate": {
+    "exact_variants_required": ["MBT-ordinary", "BTCPP-ordinary", "MBT-full", "BTCPP-full", "BTCPP-correlated-v2"],
+    "paper_seed_first": 10000,
+    "paper_seed_count": 128,
+    "maximum_full_obsolete_dispatches": 0,
+    "expected_full_dispatch_rejections_per_trial": 1
+  }
+}

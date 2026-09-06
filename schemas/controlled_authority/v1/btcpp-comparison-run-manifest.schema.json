@@ -12,7 +12,7 @@
   "properties": {
     "$schema": {"type": "string"},
     "schema_version": {"const": "controlled-authority.btcpp-comparison-run-manifest.v1"},
-    "protocol_id": {"const": "controlled-authority.btcpp-comparison.e1.v1"},
+    "protocol_id": {"enum": ["controlled-authority.btcpp-comparison.e1.v1", "controlled-authority.btcpp-comparison.e1.v2"]},
     "schedule": {
       "type": "object",
       "required": ["internal_id", "reader_label"],
@@ -27,10 +27,10 @@
       "required": ["variant_id", "manifest_label", "reader_label", "runtime_id", "authority_profile", "implementation_id"],
       "properties": {
         "variant_id": {"type": "string", "minLength": 8},
-        "manifest_label": {"enum": ["MBT-ordinary", "BTCPP-ordinary", "MBT-full", "BTCPP-full"]},
+        "manifest_label": {"enum": ["MBT-ordinary", "BTCPP-ordinary", "MBT-full", "BTCPP-full", "BTCPP-correlated-v2"]},
         "reader_label": {"type": "string", "minLength": 16},
         "runtime_id": {"enum": ["muesli-bt", "behaviortree-cpp"]},
-        "authority_profile": {"enum": ["ordinary_asynchronous", "invocation_scoped"]},
+        "authority_profile": {"enum": ["ordinary_asynchronous", "invocation_scoped", "request_correlated"]},
         "implementation_id": {"type": "string", "minLength": 8}
       },
       "additionalProperties": false

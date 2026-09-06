@@ -53,9 +53,12 @@ Rejection uses stable reasons:
 
 After commit, `runtime_host::dispatch_walking_target` verifies that the
 invocation was accepted, the ball context is still current, the frame matches,
-the target exactly matches the accepted three-component action, and no target
-has already been dispatched for that invocation. The method then calls the
-registered `walking_target_dispatcher`.
+the target exactly matches the accepted three-component action, and no command
+has already been accepted for that request's job ID. For `invocation_scoped`,
+it also checks dispatch authority, the current request generation and the
+deadline. The method then calls the registered `walking_target_dispatcher`.
+The dispatcher must apply controller-specific validation at submission; the
+runtime does not rerun `approach_pose_validator` automatically at dispatch.
 
 `walking_target_dispatch_options::require_context_match` defaults to `true`.
 Keep that default in operational code. The option exists so an experiment can
@@ -67,6 +70,32 @@ Every dispatch attempt emits `walking_target_dispatch` in `mbt.evt.v1`. An
 accepted event means the host callback reported that the target reached its
 walking-controller boundary. A rejected event records the stable reason and
 does not call the controller when the runtime check failed.
+
+The owning host must serialise context publication, revocation and dispatch.
+The final checks, synchronous callback and accepted-command latch run as one
+non-re-entrant owner operation. Neither other threads nor callbacks or event
+sinks may mutate instance state during that operation. The API provides no
+lock or re-entry guard. An attempt linearises at the final successful check,
+immediately before the synchronous host hand-off. The owner reserves the
+request through the callback and acceptance latch. A subsequent revocation
+cannot retract an accepted command. Context and deadline validity apply at
+local submission, not later controller receipt or physical execution. Current
+state means the latest state published to the owner, not an unobserved
+physical change or an update still waiting in a queue.
+
+A host rejection leaves the request available for another checked attempt.
+Return a retryable rejection only when no command was accepted.
+After `accepted = true`, the runtime latches the job ID and prevents another
+host call. A repeated attempt reports `duplicate_dispatch` unless an earlier
+authority check rejects it first. An exception or a callback result marked
+`indeterminate` is reported as `submission_indeterminate`. The runtime seals
+the job ID and does not retry it. Host reconciliation may determine what the
+downstream controller did, but it must use an idempotent command identity if a
+later external retry is possible.
+
+Context IDs use opaque equality. To make invalidation permanent when a target
+moves `A -> B -> A`, publish lifecycle IDs with revisions `1 -> 2 -> 3` rather
+than reuse `A`. See [context identity and return](invocation-scoped-authority.md#context-identity-and-return).
 
 ## api / syntax
 
@@ -181,7 +210,8 @@ every call that can use it. Passing `nullptr` unregisters a callback.
 
 - The vector is planar `[x_m, y_m, yaw_rad]`; it is not an XYZ position.
 - Bounds are inclusive and must be finite and ordered.
-- The host-state provider must return a coherent, thread-safe snapshot.
+- The host-state provider must return a coherent snapshot of the latest
+  host-published state and obey the single-owner dispatch boundary.
 - A missing result frame is rejected when this validator is used.
 - The accepted blackboard value remains the numeric vector. Configure the
   downstream walking adapter for the same frame and do not bypass validation.
@@ -190,7 +220,10 @@ every call that can use it. Passing `nullptr` unregisters a callback.
   `vla-wait` with `:clear_job #f`, then clear the key after dispatch.
 - A callback must return `accepted` only after the walking-controller boundary
   has accepted the target. Acceptance does not mean the robot reached the pose.
-- Successful walking-target dispatch is exactly once per invocation.
+- At most one walking command is accepted per request job ID. Rejected
+  no-effect attempts may retry; successive requests in one branch can each
+  dispatch once. The API returns a decision, not a BT status: the consuming
+  action must implement its authored rejection and recovery behaviour.
 - Ball observation age and operating-area checks remain the responsibility of
   the host adapter. They can reject before dispatch even after this validator
   accepts the local pose contract.

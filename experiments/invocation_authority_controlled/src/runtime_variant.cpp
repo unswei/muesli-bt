@@ -461,18 +461,43 @@ public:
     put("controlled-revoke-now", bt::bb_value{task.emergency || !task.model_branch_active});
   }
 
-  void halt(logical_time halted_at, std::string_view)
+  void halt(logical_time halted_at, std::string_view reason)
   {
+    bt::services services;
+    services.sched = &host_.scheduler_ref();
+    services.obs.events = &host_.events();
+    services.clock = &clock_;
+    services.vla = &host_.vla_ref();
+    services.vla_commit = &validator_;
+    std::vector<bt::node_id> authority_nodes;
+    for (const auto& [job_id, invocation] : instance_->vla_invocations)
+    {
+      (void)job_id;
+      if ((invocation.authority_state == bt::vla_authority_state::active ||
+           invocation.authority_state == bt::vla_authority_state::accepted) &&
+          std::find(authority_nodes.begin(), authority_nodes.end(), invocation.authority_node) ==
+              authority_nodes.end())
+      {
+        authority_nodes.push_back(invocation.authority_node);
+      }
+    }
+    for (const bt::node_id authority_node : authority_nodes)
+    {
+      bt::halt_subtree(*instance_, host_.callbacks(), services, authority_node, reason);
+    }
     put("controlled-revoke-now", bt::bb_value{true});
     (void)host_.tick_instance(instance_handle_);
     (void)collect_transitions(halted_at);
-    accepted_job_.reset();
+    // An admitted handle has already left the request/wait leaf. Keep its
+    // identity so a later consuming action reaches the production dispatch
+    // gate, which observes the revoked authority and rejects the hand-off.
   }
 
   void reset(logical_time reset_at)
   {
     halt(reset_at, "runtime_reset");
     host_.reset_instance(instance_handle_);
+    accepted_job_.reset();
     put("controlled-state", bt::bb_value{std::vector<double>{0.0, 0.0, 0.0}});
     put("controlled-context", bt::bb_value{task_.context_id});
     put("controlled-revoke-now", bt::bb_value{true});

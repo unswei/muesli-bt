@@ -908,7 +908,9 @@ bt::walking_target_dispatch_result bridge_client::dispatch(
   }
   catch (...)
   {
-    return {.accepted = false, .reason = "host_policy_rejected"};
+    return {.accepted = false,
+            .reason = "submission_indeterminate",
+            .indeterminate = true};
   }
 }
 
@@ -940,13 +942,17 @@ bt::walking_target_dispatch_result bridge_client::dispatch_impl(
   const std::optional<std::string> response = exchange(request.str(), reason);
   if (!response)
   {
-    return {.accepted = false, .reason = "host_policy_rejected"};
+    return {.accepted = false,
+            .reason = "submission_indeterminate",
+            .indeterminate = true};
   }
   json_value root;
   const json_value::object* object = nullptr;
   if (!parse_root_object(*response, root, object))
   {
-    return {.accepted = false, .reason = "host_policy_rejected"};
+    return {.accepted = false,
+            .reason = "submission_indeterminate",
+            .indeterminate = true};
   }
   const std::string* schema = string_field(*object, "schema_version");
   const bool* accepted = bool_field(*object, "accepted");
@@ -954,7 +960,9 @@ bt::walking_target_dispatch_result bridge_client::dispatch_impl(
   const json_value* field_target = field(*object, "field_target");
   if (!schema || *schema != dispatch_response_schema || !accepted || !response_reason)
   {
-    return {.accepted = false, .reason = "host_policy_rejected"};
+    return {.accepted = false,
+            .reason = "submission_indeterminate",
+            .indeterminate = true};
   }
   if (!*accepted)
   {
@@ -972,7 +980,9 @@ bt::walking_target_dispatch_result bridge_client::dispatch_impl(
   const double* yaw_rad = target_object ? number_field(*target_object, "yaw_rad") : nullptr;
   if (!response_reason->empty() || !frame_id || *frame_id != "field" || !x_m || !y_m || !yaw_rad)
   {
-    return {.accepted = false, .reason = "host_policy_rejected"};
+    return {.accepted = false,
+            .reason = "submission_indeterminate",
+            .indeterminate = true};
   }
   return {.accepted = true, .reason = {}};
 }

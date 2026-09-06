@@ -57,6 +57,18 @@ class WP11Test(unittest.TestCase):
         self.assertTrue(context.update(_observation(0.061, 0.08)))
         self.assertEqual(context.context_id, "episode-1/context-0002")
 
+    def test_public_context_return_advances_revision_without_restoring_authority(self) -> None:
+        context = PublicDisplacementContext("episode-1", 0.1)
+        self.assertFalse(context.update(_observation(0.0, 0.0)))
+        captured = context.context_id
+        self.assertTrue(context.update(_observation(0.25, 0.0)))
+        self.assertEqual(context.context_id, "episode-1/context-0002")
+        self.assertTrue(context.update(_observation(0.0, 0.0)))
+        self.assertEqual(context.context_id, "episode-1/context-0003")
+        self.assertNotEqual(context.context_id, captured)
+        self.assertFalse(context.update(_observation(0.0, 0.0)))
+        self.assertEqual(context.context_id, "episode-1/context-0003")
+
     def test_tcp_service_records_real_queue_and_inference_boundaries(self) -> None:
         server = ThreadedProviderServer(("127.0.0.1", 0), _FakeProviderRuntime())
         thread = threading.Thread(target=server.serve_forever, daemon=True)

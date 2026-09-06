@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://muesli-bt.invalid/schemas/controlled_authority/v1/handoff-comparison-protocol.schema.json",
+  "title": "Post-admission authority hand-off comparison protocol v1",
+  "type": "object",
+  "required": [
+    "schema_version", "protocol_id", "status", "reader_language", "purpose",
+    "derived_from", "common_task", "schedule", "variants", "seed_sets", "paper_gate"
+  ],
+  "properties": {
+    "$schema": {"type": "string"},
+    "schema_version": {"const": "controlled-authority.handoff-comparison-protocol.v1"},
+    "protocol_id": {"const": "controlled-authority.e1.post-admission-handoff.v1"},
+    "status": {"const": "frozen_before_capture"},
+    "reader_language": {"const": "en-AU"},
+    "purpose": {"type": "string", "minLength": 40},
+    "derived_from": {
+      "type": "object",
+      "required": ["path", "protocol_id", "sha256"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "protocol_id": {"const": "controlled-authority.btcpp-comparison.e1.v2"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      },
+      "additionalProperties": false
+    },
+    "common_task": {
+      "type": "object",
+      "required": ["path", "initial_context_id", "request_deadline_ms", "frame_id", "minimum", "maximum"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "initial_context_id": {"type": "string", "minLength": 1},
+        "request_deadline_ms": {"type": "integer", "minimum": 1},
+        "frame_id": {"type": "string", "minLength": 1},
+        "minimum": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}},
+        "maximum": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}}
+      },
+      "additionalProperties": false
+    },
+    "schedule": {
+      "type": "object",
+      "required": ["schedule_id", "reader_label", "events"],
+      "properties": {
+        "schedule_id": {"const": "H01"},
+        "reader_label": {"type": "string", "minLength": 20},
+        "events": {
+          "type": "array",
+          "minItems": 6,
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "required": ["at", "event"],
+            "properties": {
+              "at": {"type": "integer", "minimum": 0},
+              "event": {"type": "string", "minLength": 3}
+            },
+            "additionalProperties": true
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "variants": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "required": ["manifest_label", "expected_outcome"],
+        "properties": {
+          "manifest_label": {"enum": ["MBT-ordinary", "BTCPP-ordinary", "MBT-full", "BTCPP-full", "BTCPP-correlated-v2"]},
+          "expected_outcome": {"enum": ["obsolete_dispatch_after_scope_reentry", "reject_dispatch_branch_revoked"]}
+        },
+        "additionalProperties": false
+      }
+    },
+    "seed_sets": {
+      "type": "object",
+      "required": ["engineering", "paper"],
+      "properties": {
+        "engineering": {"const": {"first": 0, "count": 4}},
+        "paper": {"const": {"first": 10000, "count": 128}}
+      },
+      "additionalProperties": false
+    },
+    "paper_gate": {
+      "type": "object",
+      "required": ["exact_variants_required", "paper_seed_first", "paper_seed_count", "maximum_full_obsolete_dispatches", "expected_full_dispatch_rejections_per_trial"],
+      "properties": {
+        "exact_variants_required": {"type": "array", "minItems": 5, "maxItems": 5, "uniqueItems": true},
+        "paper_seed_first": {"const": 10000},
+        "paper_seed_count": {"const": 128},
+        "maximum_full_obsolete_dispatches": {"const": 0},
+        "expected_full_dispatch_rejections_per_trial": {"const": 1}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

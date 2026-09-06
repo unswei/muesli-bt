@@ -22,7 +22,7 @@ Use the local workflow to change or review:
 - air-hockey authority scenarios H1--H8;
 - event, trajectory, manifest or recorded-provider schemas;
 - paired integrity and obsolete-target motion summaries;
-- binomial or paired-bootstrap reporting; or
+- paired reporting with a declared independent sampling unit; or
 - trace-derived overlay fields;
 - the fixed or ACRA-export provider boundary; or
 - immutable joint-container build contexts.
@@ -48,8 +48,43 @@ event stream. `task-trajectory.jsonl` stores public control observations and
 privileged evaluation fields in separate, schema-closed objects.
 
 Matched pairs must share the provider response, delay schedule, seed, shot
-entry and provider configuration. The acceptance policy and matched Behaviour
-Tree are the treatment difference.
+entry and provider configuration. The acceptance policy, matched Behaviour
+Tree and explicit dispatch-authority mode define the treatment difference.
+
+The H2a deadline-only diagnostic uses `deadline_only` admission and
+`admission_only` dispatch: it forwards a deadline-admitted result without
+revalidating authority at dispatch. The shared gate defaults to `revalidate`.
+H2b uses invocation-scoped admission and that revalidating default. H2a is
+therefore distinct from WP10's **admit-and-trust** treatment, which retains
+invocation-scoped admission. G2 uses a fake host; G5 and G6 reuse H2a in bounded
+MuJoCo simulation. See the [correction and rerun record](../project/invocation-authority-contract-reconciliation.md#h2a-follow-up-correction).
+
+### rejection status and recovery order
+
+The authored hold and current-context-recovery trees run their recovery action
+before `vla-wait` and model dispatch on each waiting tick. The ordinary `seq`
+node evaluates its children from the start on each tick, so recovery is
+refreshed from the state published by `air-hockey-sync-state`.
+
+Admission rejection makes `vla-wait` return `failure`; the inner sequence then
+fails and `air-hockey-result-rejected` returns `running`. The enclosing tree
+therefore remains running. In contrast, `air-hockey-dispatch` returns `success`
+after recording a dispatch decision, including a rejected decision. The
+fixture can instead retain `running` when `hold_after_dispatch` is enabled.
+A rejected dispatch does not activate a new fallback branch: recovery was
+already staged earlier in that tick.
+
+An exception or lost acknowledgement during the synchronous host call produces
+`submission_indeterminate`. The gate seals that request identity and rejects a
+later attempt before another host call. This preserves the at-most-once
+accepted-host-handoff claim when acceptance cannot be observed.
+
+The post-admission context intervention happens after recovery was staged.
+The WP10 runner therefore ticks once more to publish and stage recovery for
+the changed context before advancing control after rejection. These are the
+actual campaign statuses and scheduling choices, not a universal rule that
+every rejected dispatch fails the BT root. See the [contract implementation
+mapping](../project/invocation-authority-contract-reconciliation.md).
 
 ## api and commands
 
@@ -221,8 +256,12 @@ full invocation-scoped source is embedded below.
   definition and non-MuJoCo startup path rather than claiming an image run.
 - `--force` replaces only a safe, marked run directory. It refuses unmarked
   data and path traversal.
-- Exact binomial intervals describe observed integrity counts. A zero count is
-  reported with an upper confidence bound, not as zero probability.
+- Repeated delay/provider scenarios share shots. The historical row-level
+  binomial and bootstrap intervals do not account for that dependence. Use the
+  [reporting revision](air-hockey-reporting-revision.md) for WP8--WP11: retain
+  descriptive integrity counts and resample whole shots for paired contrasts.
+  Neither a zero observed count nor a zero-width empirical bootstrap interval
+  establishes zero population risk.
 - WP3 SVG overlays and synthetic outcomes validate tooling only. WP7's figures
   and videos are generated from the validated MuJoCo paper bundles.
 
@@ -232,3 +271,7 @@ full invocation-scoped source is embedded below.
 - [event log](../observability/event-log.md)
 - [testing](../testing.md)
 - [humanoid model-mediated approach](humanoid-model-mediated-approach.md)
+
+The independent [WP12 live closed-loop comparison](air-hockey-live-closed-loop.md)
+adds policy-specific applied commands and subsequent observations under a
+frozen three-block design. Its result is separate from WP11 shadow replay.

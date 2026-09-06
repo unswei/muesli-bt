@@ -178,6 +178,11 @@ std::unique_ptr<authority_variant> make_variant(
     return std::make_unique<btcpp_invocation_scoped_variant>(provider, recorder, now,
                                                              plan.validation);
   }
+  if (label == "BTCPP-correlated-v2")
+  {
+    return std::make_unique<btcpp_request_correlated_variant>(provider, recorder, now,
+                                                              plan.validation);
+  }
   throw std::invalid_argument("unknown external-comparison variant: " + std::string(label));
 }
 

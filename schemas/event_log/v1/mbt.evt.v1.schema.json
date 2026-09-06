@@ -410,7 +410,7 @@
               "target_digest"
             ],
             "properties": {
-              "decision": { "enum": ["accepted", "rejected"] },
+              "decision": { "enum": ["accepted", "rejected", "indeterminate"] },
               "reason": { "type": "string" },
               "dispatch_source": {
                 "enum": ["runtime_structural", "host_callback", "unavailable"]

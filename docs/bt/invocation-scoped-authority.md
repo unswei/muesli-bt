@@ -24,8 +24,12 @@ Each `vla-request` creates a runtime record containing:
 - monotonic submission time and deadline; and
 - acceptance policy, authority state and terminal reason.
 
-The immutable requesting node identifies where the invocation began. The
-authority-owner node identifies the BT leaf that currently keeps it alive.
+The immutable requesting node identifies where the request began. The
+authority-owner node identifies the BT leaf whose halt invalidates the request
+and any accepted result. Each backend job ID identifies one request. A
+continuous branch execution can issue successive request generations; the
+terminal and accepted-dispatch limits apply to each job ID, not to the whole
+branch execution.
 
 ## when to use it
 
@@ -47,13 +51,37 @@ show that the captured world context is still current.
 
 `vla-request` reads `:context_key` from the blackboard. The value must be a
 non-empty string or an integer. The runtime stores the value as the captured
-context ID.
+context ID. Here, **current** means the latest context published by the host
+into this instance. Authority checks cannot cover physical changes that the
+host has not yet observed and published.
 
 The runtime increments a generation counter for `:job_key`. The first
 generation is `1`. Submitting a new invocation for the same job key revokes and
 removes the previous stored invocation before recording the new one.
 
 The request node initially owns authority.
+
+### context identity and return
+
+The runtime treats context IDs as opaque values and compares equality at the
+admission and dispatch gates. The runtime does not observe every intervening
+change or maintain a separate context-invalidation latch. With reusable IDs,
+`A -> B -> A` can therefore restore equality before a gate. This compatibility
+behaviour expresses restored context equivalence; equality alone does not
+establish that the request stayed valid throughout the interval.
+
+For irrevocable context invalidation, the host must publish a monotonically
+increasing revision with the context lifecycle ID. A physical target returning
+from `A` through `B` to `A` then has revisions `1`, `2`, and `3`; the request
+captured at revision `1` cannot match again. Do not reuse or wrap a revision
+while a request or accepted result can still reference it. A stable object ID
+or a content digest alone does not provide this property.
+
+Once admission has rejected a request, the terminal latch below keeps that
+request rejected even if the context returns. A dispatch-time context mismatch
+does not itself change the accepted terminal result or permanently revoke its
+dispatch authority. Use non-reused host revisions when that distinction must
+not permit a later retry in an equivalent context.
 
 ### request-to-wait hand-off
 
@@ -88,9 +116,21 @@ and the action shape is valid
 and the host commit validator accepts the proposal
 ```
 
-The action blackboard key is written only after this gate passes. Acceptance
-sets the authority state to `accepted`. A failed gate sets it to `rejected`,
-unless it was already `revoked`.
+The action blackboard key is written only after this gate passes. The generic
+`vla-wait` node performs the check and write during its tick; there is no
+separate global post-tick admission phase. Acceptance sets the authority state
+to `accepted` and returns `success`. A failed gate sets the state to `rejected`,
+unless already `revoked`, and returns `failure`. The containing sequence then
+fails, allowing its enclosing selector to evaluate the next authored branch.
+The selector and recovery action determine the resulting root status.
+
+The generic runtime transfers ownership from the request leaf to the wait
+leaf. An accepted result keeps that recorded owner for halt invalidation;
+acceptance does not make the result independent of the owning branch. Host
+adapters must preserve the request identity through the consuming action and
+use a dispatch gate. The controlled campaign adapters separately track branch
+entry and request generations across their task-level execution.
+
 
 Stable rejection reasons include:
 
@@ -158,6 +198,45 @@ cancellation and clearing the tracked job and result keys.
 state. Active VLA work is therefore revoked and cancelled before invocation
 records disappear. `runtime_host::clear_all` performs the same cleanup before
 destroying instances.
+
+### dispatch and host serialisation
+
+Admission authorises a result write, not permanent command use. For example,
+`runtime_host::dispatch_walking_target` rechecks an accepted request's dispatch
+authority, generation, deadline, context and target before calling the host.
+The host dispatcher supplies any controller-specific validation at submission.
+See [approach pose host validation](approach-pose-validation.md) for this API.
+
+The supported execution model has one owning host thread per instance. Context
+publication, tick, halt, cancellation, reset and dispatch must be serialised on
+that owner. Worker threads return results or queue update requests; they must
+not mutate instance authority or blackboard state. Callbacks and event sinks
+must not re-enter those operations while a dispatch is in progress. These are
+embedding requirements, not a lock or re-entry guard supplied by the API.
+
+The final checks, synchronous host submission and recording of acceptance form
+one non-re-entrant owner operation. A dispatch attempt linearises at the final
+successful authority check immediately before the synchronous host hand-off.
+The owner keeps that request reserved until the callback returns and the
+acceptance outcome is recorded. Revocation processed before the attempt
+prevents the call; a later revocation cannot retract a command already
+accepted. Deadline and context validity are checked at local submission, not
+at later controller receipt or physical execution. An update still queued for
+the owner has not yet become the current host-published state.
+
+At most one command may be **accepted per request identity**. A rejected host
+attempt may be retried, with all checks repeated, only if rejection guarantees
+that no command was accepted. A successful callback return latches accepted
+dispatch; later attempts are rejected before calling the controller. An
+exception or callback result marked `indeterminate` seals the request with
+`submission_indeterminate`. The runtime does not retry an uncertain hand-off.
+An asynchronous downstream controller must carry the request identity or a
+fencing token and revalidate it at its own application boundary if authority
+must remain current beyond this local hand-off.
+
+The dispatch API returns its decision to the action callback. The callback's
+BT status and the authored tree determine recovery; a rejected dispatch does
+not universally force the root to return `failure`.
 
 ### compatibility policy
 
@@ -272,7 +351,7 @@ commit gate rejects its result with `context_changed` when it arrives.
 - The host must update the context ID before the BT tick that observes a moved
   or replaced object.
 - Floating-point coordinates are not suitable context IDs. Use a perception
-  lifecycle or generation identifier.
+  lifecycle plus a non-reused revision for irrevocable invalidation.
 - Use the same `:job_key` on request, wait and cancel nodes.
 - A request node and an authority-owner node are not always the same node.
 - Cancellation is resource management. Revocation is the acceptance rule.
@@ -285,6 +364,8 @@ commit gate rejects its result with `context_changed` when it arrives.
 - `vla.submit` and `vla.poll` Lisp built-ins do not create BT invocation
   authority records. This feature belongs to the BT VLA nodes.
 - Result acceptance does not replace host-side action validation.
+- The single-owner execution and no-effect rejection requirements also apply
+  when dispatch is called outside a BT tick.
 
 ## see also
 

@@ -252,7 +252,8 @@ campaign_plan read_campaign_plan(const std::filesystem::path& path)
                             run.variant_label == "B2" || run.variant_label == "B3";
     const bool btcpp_variant =
         run.variant_label == "MBT-ordinary" || run.variant_label == "BTCPP-ordinary" ||
-        run.variant_label == "MBT-full" || run.variant_label == "BTCPP-full";
+        run.variant_label == "MBT-full" || run.variant_label == "BTCPP-full" ||
+        run.variant_label == "BTCPP-correlated-v2";
     const bool variant_allowed =
         plan.plan_version == "controlled-authority.plan.v1" ? c0_variant : btcpp_variant;
     if (!variant_allowed)

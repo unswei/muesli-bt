@@ -7,6 +7,7 @@ import argparse
 import dataclasses
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,7 @@ class Expectation:
     outcome: str
     trace: tuple[str, ...] = ()
     trace_markers: tuple[str, ...] = ()
+    invariant: str = "Safety"
 
 
 CONFIG_EXPECTATIONS = {
@@ -42,20 +44,71 @@ CONFIG_EXPECTATIONS = {
         ),
     ),
     "missing_context.cfg": Expectation(
-        "counterexample", ("Start", "ContextChange", "Complete", "AdmitAccepted")
+        "counterexample", ("Start", "Complete", "ContextChange", "AdmitAccepted")
     ),
     "missing_dispatch_revalidation.cfg": Expectation(
         "counterexample",
         ("Start", "Complete", "AdmitAccepted", "BranchExit", "Dispatch"),
+    ),
+    "reused_context_token.cfg": Expectation(
+        "counterexample",
+        ("Start", "Complete", "ContextChange", "ContextReturn", "AdmitAccepted"),
+        (
+            '/\\ currentContext = 0',
+            '/\\ capturedContext = 0',
+            '/\\ currentContextRevision = 2',
+            '/\\ capturedContextRevision = 0',
+            '/\\ badAdmission = TRUE',
+        ),
+    ),
+    "reused_context_token_post_admission.cfg": Expectation(
+        "counterexample",
+        ("Start", "Complete", "AdmitAccepted", "ContextChange", "ContextReturn", "Dispatch"),
+        (
+            '/\\ currentContext = 0',
+            '/\\ capturedContext = 0',
+            '/\\ currentContextRevision = 2',
+            '/\\ capturedContextRevision = 0',
+            '/\\ badAdmission = FALSE',
+            '/\\ badDispatch = TRUE',
+            '/\\ acceptedCommands = 1',
+        ),
+    ),
+    "missing_consume_latch.cfg": Expectation(
+        "counterexample",
+        ("Start", "Complete", "AdmitAccepted", "Dispatch", "Dispatch"),
+        ('/\\ acceptedCommands = 2',),
+    ),
+    "host_rejection_retry_witness.cfg": Expectation(
+        "counterexample",
+        ("Start", "Complete", "AdmitAccepted", "SubmitRejected", "Dispatch"),
+        (
+            '/\\ rejectedSubmissions = 1',
+            '/\\ acceptedCommands = 1',
+            '/\\ consumed = TRUE',
+            '/\\ badAdmission = FALSE',
+            '/\\ badDispatch = FALSE',
+        ),
+        invariant="NoAcceptedRetry",
+    ),
+    "indeterminate_submission_witness.cfg": Expectation(
+        "counterexample",
+        ("Start", "Complete", "AdmitAccepted", "SubmitIndeterminate"),
+        (
+            '/\\ requestState = "indeterminate"',
+            '/\\ indeterminateSubmissions = 1',
+            '/\\ acceptedCommands = 0',
+        ),
+        invariant="NoIndeterminateOutcome",
     ),
     "missing_terminal_latch.cfg": Expectation(
         "counterexample", ("Start", "Complete", "DuplicateComplete")
     ),
 }
 
-FULL_GENERATED_STATES = 436
-FULL_REACHABLE_STATES = 186
-FULL_GRAPH_DEPTH = 11
+FULL_GENERATED_STATES = 1040
+FULL_REACHABLE_STATES = 413
+FULL_GRAPH_DEPTH = 13
 
 TRACE_ACTION_RE = re.compile(r"State \d+: <([A-Za-z][A-Za-z0-9_]*) line")
 STATS_RE = re.compile(
@@ -65,12 +118,17 @@ STATS_RE = re.compile(
 DEPTH_RE = re.compile(r"The depth of the complete state graph search is (\d+)\.")
 
 
-def run_configuration(jar: pathlib.Path, config: str) -> tuple[bool, str, str]:
+def run_configuration(
+    jar: pathlib.Path, config: str, java: str = "java"
+) -> tuple[bool, str, str]:
     expected = CONFIG_EXPECTATIONS[config]
-    with tempfile.TemporaryDirectory(prefix="muesli-tlc-") as metadir:
+    with tempfile.TemporaryDirectory(prefix="muesli-tlc-") as temporary_dir:
+        work_dir = pathlib.Path(temporary_dir)
+        shutil.copyfile(MODEL_DIR / "InvocationAuthority.tla", work_dir / "InvocationAuthority.tla")
+        shutil.copyfile(MODEL_DIR / config, work_dir / config)
         completed = subprocess.run(
             [
-                "java",
+                java,
                 "-cp",
                 str(jar),
                 "tlc2.TLC",
@@ -79,12 +137,12 @@ def run_configuration(jar: pathlib.Path, config: str) -> tuple[bool, str, str]:
                 "-workers",
                 "1",
                 "-metadir",
-                metadir,
+                str(work_dir / "states"),
                 "-config",
                 config,
                 "InvocationAuthority",
             ],
-            cwd=MODEL_DIR,
+            cwd=work_dir,
             check=False,
             text=True,
             capture_output=True,
@@ -108,11 +166,12 @@ def run_configuration(jar: pathlib.Path, config: str) -> tuple[bool, str, str]:
         or (
             expected.outcome == "counterexample"
             and completed.returncode != 0
-            and "Invariant Safety is violated." in output
+            and f"Invariant {expected.invariant} is violated." in output
         )
     )
+    final_state = re.split(r"State \d+: ", output)[-1]
     trace_matches = all(
-        trace_marker in output for trace_marker in expected.trace_markers
+        trace_marker in final_state for trace_marker in expected.trace_markers
     )
     if expected.outcome == "pass":
         fixed_point_matches = stats == (
@@ -128,8 +187,12 @@ def run_configuration(jar: pathlib.Path, config: str) -> tuple[bool, str, str]:
         )
     else:
         fixed_point_matches = trace == expected.trace
+        witness = {
+            "NoAcceptedRetry": "retry witness",
+            "NoIndeterminateOutcome": "indeterminate-outcome witness",
+        }.get(expected.invariant, "counterexample")
         detail = (
-            f"shortest counterexample {len(trace)} transitions "
+            f"shortest {witness} {len(trace)} transitions "
             f"({' -> '.join(trace)})"
         )
     passed = outcome_matches and trace_matches and fixed_point_matches
@@ -139,6 +202,7 @@ def run_configuration(jar: pathlib.Path, config: str) -> tuple[bool, str, str]:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--jar", type=pathlib.Path, required=True)
+    parser.add_argument("--java", default="java", help="Java executable (default: java)")
     args = parser.parse_args()
 
     if not args.jar.is_file():
@@ -147,7 +211,7 @@ def main() -> int:
 
     failed = False
     for config in CONFIG_EXPECTATIONS:
-        passed, output, detail = run_configuration(args.jar, config)
+        passed, output, detail = run_configuration(args.jar.resolve(), config, args.java)
         label = "PASS" if passed else "FAIL"
         print(f"[{label}] {config}: {detail}")
         if not passed:

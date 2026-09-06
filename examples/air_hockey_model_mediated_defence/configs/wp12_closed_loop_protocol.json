@@ -1,0 +1,162 @@
+{
+  "schema_version": "airhockey.wp12.closed_loop.protocol.v1",
+  "status": "frozen_after_engineering_validation",
+  "purpose": "Independent live policy cohorts with applied commands and policy-specific subsequent observations",
+  "parent_wp11_protocol_sha256": "633d395895ddbe0faeaacc4df5a5dcca74dd0d5e3b2af59c4e85d854e76ff4bc",
+  "provider": {
+    "kind": "live_dreamerv3_tcp_service",
+    "teacher_id": "dreamerv3_teacher_v3",
+    "checkpoint_step": 700000,
+    "checkpoint_relative_to_experiment_root": "frozen-teachers/dreamerv3-teacher-v3-step-700000",
+    "agent_sha256": "6a672d5b6d7c2b9ca2335f1a85b69280ca7db58deb5e2f56d2ba033ebf636254",
+    "manifest_sha256": "b269950b0f10b32c7b411ece890b349d5c1280cc95f6d4864818db4c3ac72c15",
+    "teacher_config_relative_to_acra_root": "configs/teacher/dreamerv3_v3.yaml",
+    "teacher_config_sha256": "537c68a17dbcf9d29665e3726a94e61a99a0bdaf07fb1e69946c09e34a1770d4",
+    "reward_config_relative_to_acra_root": "configs/reward/defend_shot_v1.yaml",
+    "reward_config_sha256": "7ca33aa738603ea018df8e95e819b289df4572e5410fa46415083552fc037b5a",
+    "profile": "full",
+    "deterministic_inference": true,
+    "transport": "localhost_tcp_jsonl_v1",
+    "process_isolation": true,
+    "workers": 1,
+    "queue_discipline": "fifo",
+    "warmup_requests": 4,
+    "warmup_split": "engineering",
+    "latency_injection": false,
+    "one_outstanding_request_per_episode": true
+  },
+  "paper_split": {
+    "distribution_config": "configs/direct_launch_muesli_v1.yaml",
+    "distribution_config_sha256": "7d2819356dad664ede5d879845082b52bedcb69f0a2ae68ec27f389ea69603a5",
+    "name": "muesli_test",
+    "seed": 6303,
+    "expected_shots": 72,
+    "manifest_sha256": "59527e9f55537d127fc401ee3ab5fbbfedbc36dc22cbca0322935eb99ea1d665",
+    "selection": "sha256_shot_id_order_first",
+    "selected_shots": 24
+  },
+  "context_policy": {
+    "id": "public_displacement_0_10",
+    "input_schema": "airhockey.public_observation.v1",
+    "visible_flag_index": 18,
+    "target_indices": [
+      16,
+      17
+    ],
+    "operation": "start_new_context_when_visible_puck_displacement_from_current_context_anchor_exceeds_threshold",
+    "displacement_threshold": 0.1,
+    "boundary_rule": "equivalent_at_or_below_threshold",
+    "privileged_state": false
+  },
+  "episode_seed": 6303,
+  "workload": {
+    "concurrent_episodes": 24,
+    "episode_stepping": "one_spawned_process_per_episode",
+    "control_period_ms": 20,
+    "wall_clock_paced": true,
+    "timeout_steps": 125,
+    "action_lock_steps": 5,
+    "action_lock_semantics": "initial_episode_hold_first_five_intervals",
+    "blackout_start_step": 0,
+    "blackout_length_steps": 0,
+    "replace_track_steps": [],
+    "scene_change_schedule": "none",
+    "recovery": "current_context_recovery.v1",
+    "model_command_duration_steps": 1,
+    "recovery_after_model_command": "recompute_at_next_control_boundary",
+    "provider_outputs_applied": true,
+    "start_barrier": "all_24_simulators_and_unique_provider_sessions_ready_then_common_monotonic_start_plus_500ms",
+    "start_new_request": "idle_at_boundary_with_no_model_dispatch_on_that_boundary"
+  },
+  "authority": {
+    "deadline_ms": 120,
+    "source_age_limit_steps": 6,
+    "admission_boundary": "first_owner_control_boundary_that_observes_delivered_response",
+    "dispatch_boundary": "next_control_boundary_after_admission",
+    "deadline_reference": "request_created_to_actual_owner_admission;two_gate_rechecks_at_local_dispatch",
+    "policies": [
+      "deadline_only",
+      "invocation_scoped_admission_only",
+      "invocation_scoped_two_gate"
+    ],
+    "deadline_only": "deadline/source-age/schema at admission; no context admission; active-owner/id/payload/latch at dispatch",
+    "invocation_scoped_admission_only": "deadline/source-age/schema/context at admission; active-owner/id/payload/latch at dispatch",
+    "invocation_scoped_two_gate": "same admission; full authority including deadline/source-age/context repeated at dispatch",
+    "obsolete_submission_definition": "any lost owner/generation/deadline/source-age/context authority at actual local submission",
+    "context_obsolete_reported_separately": true
+  },
+  "campaign": {
+    "replicate_blocks": 3,
+    "policy_orders": [
+      [
+        "deadline_only",
+        "invocation_scoped_admission_only",
+        "invocation_scoped_two_gate"
+      ],
+      [
+        "invocation_scoped_admission_only",
+        "invocation_scoped_two_gate",
+        "deadline_only"
+      ],
+      [
+        "invocation_scoped_two_gate",
+        "deadline_only",
+        "invocation_scoped_admission_only"
+      ]
+    ],
+    "episodes_per_cohort": 24,
+    "planned_episodes": 216,
+    "provider_restart": "fresh process each cohort; four identical engineering warmups; reset unique sessions before any inference",
+    "queue_discipline": "FIFO enqueue order; one worker; queue shared only within policy cohort",
+    "primary_contrast": {
+      "treatment": "invocation_scoped_two_gate",
+      "reference": "invocation_scoped_admission_only"
+    },
+    "secondary_contrast": {
+      "treatment": "invocation_scoped_two_gate",
+      "reference": "deadline_only"
+    },
+    "previous_condition_use": "same 24 WP11 evaluation conditions; not a previously untouched test set",
+    "stop_rule": "fixed nine cohorts; stop on execution/integrity failure, retain all partial data; no outcome-based exclusions or repeats",
+    "minimum_completed_episodes": 216
+  },
+  "analysis": {
+    "bootstrap_samples": 10000,
+    "bootstrap_seed": 6312,
+    "resampling_unit": "underlying shot identity; retain all blocks and policies per sampled shot",
+    "interval_interpretation": "conditional on captured provider cohorts; three blocks give limited between-cohort evidence",
+    "report_each_block": true,
+    "equivalence_claim": false,
+    "save_outcomes": [
+      "arrested",
+      "returned",
+      "safe_deflection",
+      "timeout_after_contact"
+    ],
+    "incomplete_episode": "retain as incomplete, no silent omission; suppress confirmatory paired intervals",
+    "recovery_occupancy": "applied recovery control time / total active simulated control time; initial lock is hold, not recovery",
+    "accepted_command_frequency": "host accepted model commands / simulated seconds; also per request and episodes with any",
+    "timing": "work duration, start-to-start boundary intervals, and completion past next scheduled boundary each with explicit samples",
+    "known_outcomes": [
+      "returned",
+      "arrested",
+      "safe_deflection",
+      "timeout_after_contact",
+      "timeout_without_contact",
+      "goal_conceded",
+      "missed_goal_without_contact",
+      "upstream_terminal_after_contact",
+      "upstream_terminal_without_contact"
+    ]
+  },
+  "gate": {
+    "maximum_two_gate_obsolete_submissions": 0,
+    "maximum_provider_errors": 0,
+    "maximum_invalid_outputs": 0,
+    "maximum_replay_error": 1e-06,
+    "maximum_cycle_overrun_rate": 0.05,
+    "maximum_control_boundary_p95_ms": 25.0,
+    "minimum_provider_responses": 24,
+    "require_all_request_and_interval_accounting": true
+  }
+}

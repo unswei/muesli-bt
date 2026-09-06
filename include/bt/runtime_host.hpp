@@ -47,6 +47,12 @@ public:
     void set_walking_target_dispatcher(walking_target_dispatcher* dispatcher) noexcept;
     walking_target_dispatcher* walking_target_dispatcher_ptr() noexcept;
     const walking_target_dispatcher* walking_target_dispatcher_ptr() const noexcept;
+    // Single-owner, non-re-entrant operation: serialise context publication,
+    // revocation and final validation through synchronous controller acceptance.
+    // Current context means the latest host-published value. Workers must enqueue
+    // updates rather than mutate instance state. At most one accepted command
+    // per job_id; rejected no-effect attempts may retry after full revalidation.
+    // An indeterminate hand-off seals the job and cannot be retried.
     walking_target_dispatch_result dispatch_walking_target(std::int64_t instance_handle,
                                                            std::uint64_t job_id,
                                                            node_id dispatching_node,

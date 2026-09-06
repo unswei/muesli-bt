@@ -67,6 +67,7 @@ struct vla_invocation {
     std::string dispatch_authority_reason;
     bool cancel_requested = false;
     bool walking_target_dispatched = false;
+    bool walking_target_dispatch_indeterminate = false;
 };
 
 struct observability {

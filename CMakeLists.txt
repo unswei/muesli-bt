@@ -317,6 +317,14 @@ if (UNIX)
   target_link_libraries(
     muesli_bt_air_hockey_scenario_tests PRIVATE muesli_bt_air_hockey_example
   )
+
+  add_executable(
+    muesli_bt_air_hockey_action_gate_tests
+    examples/air_hockey_model_mediated_defence/tests/action_gate_tests.cpp
+  )
+  target_link_libraries(
+    muesli_bt_air_hockey_action_gate_tests PRIVATE muesli_bt_air_hockey_example
+  )
 endif ()
 
 if (TARGET muesli_bt_integration_ros2)
@@ -654,6 +662,13 @@ endif ()
 
 add_test(NAME muslisp_tests COMMAND muslisp_tests)
 
+if (TARGET muesli_bt_air_hockey_action_gate_tests)
+  add_test(
+    NAME muesli_bt_air_hockey_action_gate_tests
+    COMMAND muesli_bt_air_hockey_action_gate_tests
+  )
+endif ()
+
 if (TARGET muesli_bt_integration_booster AND UNIX)
   add_executable(muesli_bt_booster_bridge_tests tests/test_booster_bridge.cpp)
   target_link_libraries(muesli_bt_booster_bridge_tests PRIVATE muesli_bt_integration_booster)
@@ -670,7 +685,11 @@ endif ()
 
 foreach (scenario IN ITEMS normal_acceptance moved_ball supersession late_completion
                            duplicate_completion admitted_handle_branch_halt branch_halt re_entry
-                           emergency_interruption)
+                           emergency_interruption context_return_before_admission
+                           context_return_after_admission dispatch_rejected_attempt_retry
+                           indeterminate_dispatch_is_not_retried
+                           dispatch_before_revocation dispatch_linearisation_time
+                           successive_request_dispatches)
   add_test(
     NAME muesli_bt_humanoid_vla_${scenario}
     COMMAND muesli_bt_humanoid_vla_scenario_tests ${scenario}
