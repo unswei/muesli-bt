@@ -296,13 +296,16 @@ jobs:
       - name: Build tests
         run: |
           source /opt/ros/humble/setup.bash
-          cmake --build build/ros2-linux-humble --target muslisp_tests muesli_bt_conformance_tests --parallel
+          cmake --build build/ros2-linux-humble --target muslisp_tests muesli_bt_conformance_tests \
+            muesli_bt_nav2_inspection_redirect_ros2_tests --parallel
 
       - name: Run env and conformance contract tests
         run: |
           source /opt/ros/humble/setup.bash
           ctest --test-dir build/ros2-linux-humble -R muslisp_tests --output-on-failure
           ctest --test-dir build/ros2-linux-humble -R muesli_bt_conformance_tests --output-on-failure
+          ctest --test-dir build/ros2-linux-humble -R '^muesli_bt_nav2_inspection_redirect_ros2_tests$' \
+            --no-tests=error --output-on-failure
 
   conformance-l1-sim:
     name: conformance-l1-sim

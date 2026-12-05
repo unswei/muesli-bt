@@ -57,7 +57,7 @@ revalidating authority at dispatch. The shared gate defaults to `revalidate`.
 H2b uses invocation-scoped admission and that revalidating default. H2a is
 therefore distinct from WP10's **admit-and-trust** treatment, which retains
 invocation-scoped admission. G2 uses a fake host; G5 and G6 reuse H2a in bounded
-MuJoCo simulation. See the [correction and rerun record](../project/invocation-authority-contract-reconciliation.md#h2a-follow-up-correction).
+MuJoCo simulation. See the [fixture correction and rerun results](https://github.com/unswei/muesli-bt/blob/main/examples/air_hockey_model_mediated_defence/README.md#rejection-statuses-and-recovery-timing).
 
 ### rejection status and recovery order
 
@@ -83,8 +83,7 @@ The post-admission context intervention happens after recovery was staged.
 The WP10 runner therefore ticks once more to publish and stage recovery for
 the changed context before advancing control after rejection. These are the
 actual campaign statuses and scheduling choices, not a universal rule that
-every rejected dispatch fails the BT root. See the [contract implementation
-mapping](../project/invocation-authority-contract-reconciliation.md).
+every rejected dispatch fails the BT root. See the [dispatch and host serialisation](../bt/invocation-scoped-authority.md#dispatch-and-host-serialisation).
 
 ## api and commands
 

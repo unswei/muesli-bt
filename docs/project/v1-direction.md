@@ -45,6 +45,8 @@ The main `v1.0.0` scope should include:
 
 The concrete task and evidence contract for that scope is documented in [flagship task and evidence contract](flagship-task-contract.md).
 
+Start with the [Nav2 inspection roadmap and native comparison](nav2-inspection-roadmap.md). It specifies when to package the portable adapter and what additional evidence would justify promoting the full runtime.
+
 ## what is not the main v1.0 story
 
 The `v1.0.0` release should not be led by:

@@ -11,6 +11,7 @@ AGENTS.md
 /out/
 /dist/
 /site/
+/docs/downloads/
 
 # cmake / toolchain artefacts (if they ever appear in-source)
 CMakeCache.txt

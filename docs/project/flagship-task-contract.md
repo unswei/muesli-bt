@@ -30,6 +30,8 @@ The preferred public framing is:
 
 The exact platform and environment may vary, but the release should centre on one reproducible wheeled flagship with one clear task contract.
 
+The first deployment uses the [Nav2 inspection task](nav2-inspection-roadmap.md), in which an operator redirects a robot between stations while a model proposal or navigation goal is outstanding.
+
 The release posture is:
 
 - preferred evidence: physical wheeled run

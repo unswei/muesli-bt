@@ -7,11 +7,13 @@ The examples range from tiny REPL scripts to simulator-backed demos, and they ar
 
 ## Start Here
 
-Recommended first path:
+Start with [drive or hold](../getting-started-10min.md). Run the same tree with and without an observation that the path is clear. The selected command changes from move to hold.
 
-1. [muslisp basics](lisp-basics.md) - beginner, pure Lisp, no BT semantics yet
-2. [hello BT](hello-bt.md) - beginner, first tree, first repeated ticks
-3. [minimal real BT](minimal-real-bt.md) - beginner, guarded task logic and fallback command
+For more detail, choose an example:
+
+1. [muslisp basics](lisp-basics.md) - beginner, pure Lisp
+2. [hello BT](hello-bt.md) - beginner, repeated ticks and node status
+3. [minimal real BT](minimal-real-bt.md) - beginner, record a guarded movement and fallback command in a trace
 4. [Memoryful Sequence Demo](memoryful-sequence-demo.md) - semantics, shows why memory matters across ticks
 5. [e-puck-style goal seeking](pybullet-epuck-goal.md) - simulator, first backend-backed success path
 6. [Reactive Guard Demo](reactive-guard-demo.md) - intermediate, reactive guards and cancellation

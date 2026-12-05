@@ -1,13 +1,11 @@
 # runtime contract in practice
 
-This tutorial shows the runtime contract through a small runnable path: build, run a BT, emit a canonical log, validate the log, and inspect the event stream.
+Run a behaviour tree, record its ticks in a canonical event log and check the order of the events. To [inspect the recorded replay fixture](#compare-a-replay-fixture), you only need a source checkout and Python 3.11 or newer.
 
 ## prerequisites
 
-- local `dev` build
-- Python environment from `./scripts/setup-python-env.sh`
-
-If you have not built the project yet, start with [first 10 minutes](../getting-started-10min.md).
+- To record a new log, [build the runtime with the `dev` preset](../getting-started.md#build-and-test) from a source checkout.
+- To validate the new log against its schema, run `./scripts/setup-python-env.sh` from the repository root.
 
 ## run a tiny BT
 
@@ -85,7 +83,7 @@ Exact sequence numbers can change when extra instrumentation is enabled. The imp
   logs/verify-install.mbt.evt.v1.jsonl
 ```
 
-Expected output is no error output and exit status `0`.
+The validator prints `event log validation passed` and exits with status `0`.
 
 ## inspect a deliberate validation failure
 
@@ -106,7 +104,7 @@ You should see a schema validation error and a non-zero exit status. That failur
 Trace-level validation checks cross-event structure:
 
 ```bash
-.venv-py311/bin/python tools/validate_trace.py check fixtures/determinism-replay-case
+python3 tools/validate_trace.py check fixtures/determinism-replay-case
 ```
 
 Expected result:

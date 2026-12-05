@@ -107,9 +107,9 @@ runner also passes G2, all four G5 MuJoCo scenarios and the full G6 campaign.
 G6 records 26 deadline-only obsolete dispatches, zero invocation-scoped
 obsolete dispatches and 26/26 learned-provider saves. Operational tick p99 is
 8.904 ms; one of 998 ticks exceeds 20 ms, within the frozen gate's 1% limit.
-The WP7/WP8/WP10 paper drivers use separate scenario functions. See the
-[correction and rerun record](../../docs/project/invocation-authority-contract-reconciliation.md#h2a-follow-up-correction)
-for source, binary and evidence hashes.
+The WP7/WP8/WP10 paper drivers use separate scenario functions. The
+[G2 evidence predicates](evidence/g2_predicates.json) specify the expected
+admission and dispatch results for each fixture.
 
 ## wp3 analysis and reproducibility
 

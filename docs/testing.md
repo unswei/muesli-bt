@@ -29,6 +29,10 @@ Coverage includes:
 - generic `env.*` backend contract checks for PyBullet and ROS2 adapters
 - runtime-contract L0 conformance checks (tick ordering, budget/deadline hooks, async lifecycle, determinism)
 
+## deterministic Nav2 inspection
+
+The portable test reassigns a robot after admitting its first viewpoint. It checks the goal receiver, the station marker and pose used for inspection, and the sequence of frames delivered to mapping. With ROS 2 enabled, the transport test uses the Nav2 fake action server to observe the goal that crossed the ROS boundary. The [inspection roadmap](project/nav2-inspection-roadmap.md#running-the-first-redirect-test) includes the commands and expected outcomes.
+
 ## deterministic humanoid VLA scenarios
 
 The humanoid scenario binary uses a gate-controlled VLA backend and fixed

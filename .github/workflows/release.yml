@@ -24,6 +24,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
 
       - name: Resolve release tag
         id: meta
@@ -70,8 +71,7 @@ jobs:
           set -euo pipefail
           tag="${{ steps.meta.outputs.tag }}"
           archive="muesli-bt-${tag}-ubuntu-x86_64.tar.gz"
-          tar -C build/install-ubuntu -czf "$archive" .
-          sha256sum "$archive" > "${archive}.sha256"
+          bash scripts/package-release.sh build/install-ubuntu "$archive"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
@@ -91,6 +91,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
 
       - name: Resolve release tag
         id: meta
@@ -126,6 +127,7 @@ jobs:
           cmake -S . -B build/release-macos -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
             -DCMAKE_INSTALL_PREFIX="${GITHUB_WORKSPACE}/build/install-macos" \
             -DMUESLI_BT_BUILD_INTEGRATION_ROS2=OFF \
             -DMUESLI_BT_BUILD_INTEGRATION_PYBULLET=ON \
@@ -146,15 +148,14 @@ jobs:
         run: |
           set -euo pipefail
           test "$(uname -m)" = "arm64"
-          file build/install-macos/bin/muslisp
+          lipo -verify_arch arm64 build/install-macos/bin/muslisp
 
       - name: Package
         run: |
           set -euo pipefail
           tag="${{ steps.meta.outputs.tag }}"
           archive="muesli-bt-${tag}-macos-arm64.tar.gz"
-          tar -C build/install-macos -czf "$archive" .
-          shasum -a 256 "$archive" > "${archive}.sha256"
+          bash scripts/package-release.sh build/install-macos "$archive"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
@@ -174,6 +175,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
 
       - name: Resolve release tag
         id: meta
@@ -265,8 +267,7 @@ jobs:
           set -euo pipefail
           tag="${{ steps.meta.outputs.tag }}"
           archive="muesli-bt-${tag}-ubuntu-22.04-ros2-humble-x86_64.tar.gz"
-          tar -C build/install-ubuntu-ros2-humble -czf "$archive" .
-          sha256sum "$archive" > "${archive}.sha256"
+          bash scripts/package-release.sh build/install-ubuntu-ros2-humble "$archive"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
@@ -290,6 +291,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
 
       - name: Resolve release tag
         id: meta
@@ -337,6 +339,9 @@ jobs:
           - Ubuntu x86_64 (generic, non-ROS)
           - Ubuntu 22.04 x86_64 with ROS 2 Humble support
           - macOS arm64 (Apple Silicon only)
+
+          Extract the archive in a writable folder and run `./bin/muslisp drive-or-hold.lisp`.
+          Edit the clearance observation and rerun to see the fallback command.
 
           The ROS-enabled Ubuntu artefact requires a matching ROS 2 Humble runtime on the target host.
 

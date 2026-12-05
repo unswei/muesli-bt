@@ -43,7 +43,8 @@ The backend owns platform integration (Webots/PyBullet/ROS2/hardware), while Lis
 
 ## Read This Next
 
-- [Getting Started](../getting-started.md) if you want a working local build first
+- [Run your first tree](../getting-started-10min.md) to see how a clearance observation changes a simulated command
+- [Build and test from source](../getting-started.md#build-and-test) if you need a local development build
 - [How Execution Works](how-execution-works.md) if you want the tick-loop mental model
 - [Examples Overview](../examples/index.md) if you want to learn from runnable examples
 - [Integration Overview](../integration/overview.md) if you are approaching this from the backend side

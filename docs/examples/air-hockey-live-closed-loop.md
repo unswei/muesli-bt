@@ -191,7 +191,7 @@ results.
 The service still returned that initial snapshot after the update; the user
 confirms that refreshes occur once per hour. Verification of the refreshed
 anonymous download is pending. The
-[synchronisation audit](../../build/icra-anonymous-review-20260906/publication-sync-audit.json)
+local synchronisation audit (`publication-sync-audit.json`)
 records the new commit and PDF hash. The review README uses a direct PDF
 download because the in-app preview previously omitted some graphics.
 
@@ -199,7 +199,7 @@ The evidence files and evidence ZIP are unchanged by the URL update. The
 repository contains a preceding documentation revision of the review package;
 the older ZIP identity below remains historical provenance. The abandoned
 hosting route remains owner-only, as recorded in the
-[initial failed-access audit](../../build/icra-anonymous-review-20260906/public-availability-audit.json).
+local access audit (`public-availability-audit.json`).
 
 The review package includes the 216-row episode table, block and policy
 summaries, primary comparison, protocols, initial conditions, contemporary
@@ -216,8 +216,7 @@ hashes remain provenance. The package does not include the model checkpoint,
 simulator assets, full runtime source tree or complete live raw campaign.
 It supports evidence inspection and reporting reproduction, not an independent
 rerun of live inference or simulation. The original sealed archive and its
-access limits remain unchanged. See the
-[manuscript integration record](../project/icra-2027-manuscript-integration.md).
+access limits remain unchanged.
 
 ### original evidence identities
 
@@ -237,12 +236,12 @@ initial-condition manifest hashes.
 ## api / syntax
 
 The runner is
-[`run_wp12.py`](../../examples/air_hockey_model_mediated_defence/run_wp12.py).
+[`run_wp12.py`](https://github.com/unswei/muesli-bt/blob/main/examples/air_hockey_model_mediated_defence/run_wp12.py).
 The serial controller, episode worker and analysis are separate modules:
 
-- [`wp12_controller.py`](../../examples/air_hockey_model_mediated_defence/wp12_controller.py)
-- [`wp12_episode.py`](../../examples/air_hockey_model_mediated_defence/wp12_episode.py)
-- [`wp12_analysis.py`](../../examples/air_hockey_model_mediated_defence/wp12_analysis.py)
+- [`wp12_controller.py`](https://github.com/unswei/muesli-bt/blob/main/examples/air_hockey_model_mediated_defence/wp12_controller.py)
+- [`wp12_episode.py`](https://github.com/unswei/muesli-bt/blob/main/examples/air_hockey_model_mediated_defence/wp12_episode.py)
+- [`wp12_analysis.py`](https://github.com/unswei/muesli-bt/blob/main/examples/air_hockey_model_mediated_defence/wp12_analysis.py)
 
 Commands are `check-protocol`, `pilot`, `freeze` and `run`. A fresh output
 directory is required. The engineering pilot uses 24 engineering conditions
@@ -296,5 +295,4 @@ recorded for each cohort; exclusive use is not assumed.
 
 - [air-hockey demonstration](air-hockey-model-mediated-defence.md)
 - [invocation-authority contract](../bt/invocation-scoped-authority.md)
-- [contract reconciliation](../project/invocation-authority-contract-reconciliation.md)
-- [ICRA revision plan](../project/icra-2027-revision-plan.md)
+- [air-hockey reporting and uncertainty](air-hockey-reporting-revision.md)

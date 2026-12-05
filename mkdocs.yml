@@ -1,13 +1,25 @@
 site_name: muesli-bt
-site_description: Tiny Lisp + behaviour tree runtime in modern C++
+site_description: A field guide to writing, running and inspecting robot behaviour trees with muesli-bt.
 repo_name: muesli-bt
 repo_url: https://github.com/unswei/muesli-bt
 site_url: https://unswei.github.io/muesli-bt/
+extra_css:
+  - stylesheets/field-guide.css
+
+exclude_docs: |
+  /project/*-manuscript-integration.md
+  /project/*-revision-plan.md
+  /project/*-contract-reconciliation.md
+
 not_in_nav: |
   language/reference/**
 
 theme:
   name: material
+  custom_dir: overrides
+  font: false
+  icon:
+    logo: material/book-open-page-variant-outline
   features:
     - navigation.sections
     - navigation.top
@@ -26,7 +38,7 @@ plugins:
           - terminology.md: terminology and glossary
           - getting-oriented/*.md: orientation guides
           - getting-started.md: quickstart and setup
-          - getting-started-10min.md: first 10 minutes
+          - getting-started-10min.md: first tree and editable example
           - tutorials/*.md: tutorials
           - getting-started-consume.md: package installation and consumer setup
           - integration/*.md: backend integration workflows
@@ -42,6 +54,7 @@ plugins:
           - examples/*.md: runnable patterns
 
 markdown_extensions:
+  - attr_list
   - admonition
   - toc:
       permalink: true
@@ -57,14 +70,14 @@ markdown_extensions:
 
 nav:
   - Home: index.md
+  - Quickstart: getting-started-10min.md
+  - Advanced guides: getting-oriented/choose-your-path.md
   - Start Here:
       - What Is muesli-bt: getting-oriented/what-is-muesli-bt.md
-      - Choose Your Path: getting-oriented/choose-your-path.md
       - Feature Inventory: getting-oriented/feature-inventory.md
       - How Execution Works: getting-oriented/how-execution-works.md
       - Why Lisp As DSL: getting-oriented/why-lisp-dsl.md
       - Getting Started: getting-started.md
-      - First 10 Minutes: getting-started-10min.md
       - Scheme vs Common Lisp: getting-oriented/scheme-vs-common-lisp.md
       - Terminology: terminology.md
       - Known Limitations: known-limitations.md
@@ -224,7 +237,9 @@ nav:
       - Diagram Workflow: diagrams/diagrams.md
   - Project:
       - v1.0 Direction: project/v1-direction.md
+      - Website first-use plan: project/website-first-use-plan.md
       - Flagship Task And Evidence Contract: project/flagship-task-contract.md
+      - Nav2 inspection roadmap and native comparison: project/nav2-inspection-roadmap.md
       - Humanoid Model-Mediated Approach Experiment: project/humanoid-model-mediated-approach-contract.md
       - Roadmap To 1.0: roadmap-to-1.0.md
       - Roadmap: limitations-roadmap.md

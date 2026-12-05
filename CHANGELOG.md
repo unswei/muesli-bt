@@ -5,6 +5,9 @@ muesli-bt
 ## [Unreleased]
 
 ### Added
+- The standalone release packages include `bin/muslisp` and an editable
+  `drive-or-hold.lisp` exercise. The release build checks both commands from
+  a freshly extracted archive before publishing its checksum.
 - Added experimental invocation-scoped authority for VLA BT jobs, including
   job and generation identity, requesting/authority-owner nodes, job and
   context keys, captured context IDs, monotonic deadlines, terminal authority

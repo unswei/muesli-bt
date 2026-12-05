@@ -1,11 +1,8 @@
 # Getting Started
 
-This page gets a new developer from clone to a verified local build, a working REPL, and one first runnable script.
-It is written for the shortest path to first success, not for full architecture or language coverage.
-If you only need to confirm that the repository builds and the runtime works, you can stop after the install verification step.
-If you want to understand the BT example on this page, follow the linked Lisp and BT introductions immediately afterwards.
+For your first behaviour tree, [run drive or hold](getting-started-10min.md). Remove the clearance observation and run the tree again to see its command change.
 
-If you are new to the architecture, read [What Is muesli-bt](getting-oriented/what-is-muesli-bt.md) first.
+Use this page to build the runtime from source, run the test suite and verify the installation. To work with a recorded run, follow [inspect a replay fixture](tutorials/runtime-contract-in-practice.md#compare-a-replay-fixture). For embedding, ROS 2 or model integration, [choose an advanced guide](getting-oriented/choose-your-path.md#advanced-guides).
 
 ## pick a path
 

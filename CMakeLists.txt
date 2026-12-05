@@ -662,6 +662,10 @@ endif ()
 
 add_test(NAME muslisp_tests COMMAND muslisp_tests)
 
+add_executable(muesli_bt_nav2_inspection_tests tests/test_nav2_inspection.cpp)
+target_include_directories(muesli_bt_nav2_inspection_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME muesli_bt_nav2_inspection COMMAND muesli_bt_nav2_inspection_tests)
+
 if (TARGET muesli_bt_air_hockey_action_gate_tests)
   add_test(
     NAME muesli_bt_air_hockey_action_gate_tests
@@ -739,6 +743,12 @@ if (TARGET muesli_bt_integration_ros2)
   target_link_libraries(nav2_capability_evidence PRIVATE muesli_bt_integration_ros2)
   target_include_directories(nav2_capability_evidence PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_compile_definitions(nav2_capability_evidence PRIVATE MUESLI_BT_WITH_ROS2_INTEGRATION=1)
+
+  add_executable(muesli_bt_nav2_inspection_redirect_ros2_tests tests/test_nav2_inspection_ros2.cpp)
+  target_link_libraries(muesli_bt_nav2_inspection_redirect_ros2_tests PRIVATE muesli_bt_integration_ros2)
+  target_include_directories(muesli_bt_nav2_inspection_redirect_ros2_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  add_test(NAME muesli_bt_nav2_inspection_redirect_ros2_tests COMMAND muesli_bt_nav2_inspection_redirect_ros2_tests)
+  set_tests_properties(muesli_bt_nav2_inspection_redirect_ros2_tests PROPERTIES TIMEOUT 30)
 
   add_executable(
     wheeled_flagship_nav2_real_stack_evidence
@@ -944,6 +954,11 @@ if (Python3_Interpreter_FOUND)
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_docs_snippet_freshness.py"
   )
   add_test(
+    NAME muesli_bt_drive_or_hold
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_drive_or_hold.py"
+            --cli "$<TARGET_FILE:muslisp>" --example "${CMAKE_CURRENT_SOURCE_DIR}/examples/bt/drive-or-hold.lisp"
+  )
+  add_test(
     NAME muesli_bt_reference_coverage
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-reference-coverage.py"
   )
@@ -952,6 +967,9 @@ endif ()
 if (MUESLI_BT_BUILD_BENCHMARKS)
   add_subdirectory(bench)
 endif ()
+
+install(TARGETS muslisp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES examples/bt/drive-or-hold.lisp DESTINATION ${MUESLI_BT_INSTALL_SHAREDIR}/examples)
 
 install(
   TARGETS muesli_bt_core

@@ -2,6 +2,8 @@
 
 This page explains the control loop model used by muesli-bt.
 
+![The host supplies observations to a tree, dispatches its actions and records execution events.](../assets/architecture-at-a-glance.svg)
+
 ## What A Tick Is
 
 A tick is one evaluation pass of a behaviour tree instance. Each tick returns one status:

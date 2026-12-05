@@ -61,6 +61,8 @@ That means:
 The product direction behind this ordering is documented in [v1.0 direction](project/v1-direction.md).
 The concrete task and evidence contract for the flagship lane is documented in [flagship task and evidence contract](project/flagship-task-contract.md).
 
+The [Nav2 inspection roadmap and native comparison](project/nav2-inspection-roadmap.md) gives the implementation order, test matrix and release decisions for that lane.
+
 Before `v1.0.0`, new work should normally be justified by how it strengthens the flagship task, the runtime contract, or reproducible release evidence.
 
 ### current baseline

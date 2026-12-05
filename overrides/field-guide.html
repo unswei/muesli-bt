@@ -1,0 +1,32 @@
+{% extends "main.html" %}
+{% block content %}
+<section class="fg-hero" aria-labelledby="field-guide">
+  <div class="fg-intro">
+    <p class="fg-kicker">Field guide</p>
+    <h1 id="field-guide">What should the robot do?</h1>
+    <p class="fg-deck">Run a behaviour tree, change one observation, and follow its decision.</p>
+    <div class="fg-actions">
+      <a class="fg-button fg-primary" href="{{ 'getting-started-10min/' | url }}">Run your first tree <span aria-hidden="true">→</span></a>
+      <a class="fg-button" href="{{ 'getting-oriented/choose-your-path/' | url }}">Advanced guides <span aria-hidden="true">→</span></a>
+    </div>
+  </div>
+  <figure class="fg-plate">
+    <img src="{{ 'assets/field-guide-robot.webp' | url }}" width="1200" height="900" alt="A wheeled research robot approaching a yellow marker on the laboratory floor." fetchpriority="high">
+    <figcaption>Example · simulated command</figcaption>
+  </figure>
+</section>
+<div class="fg-decisions" aria-label="Example decisions">
+  <p>Path known clear <span aria-hidden="true">→</span> <em>Move</em></p>
+  <p>Clearance unknown <span aria-hidden="true">→</span> <em>Hold</em></p>
+</div>
+<nav class="fg-routes" aria-label="Integration guides">
+  {% for path, icon, title, summary in [
+     ('getting-started-consume/', 'code-tags', 'Embed in C++', 'Tick a tree in your own application.'),
+     ('project/nav2-inspection-roadmap/', 'map-outline', 'Connect Nav2', 'Try the fake-server inspection task.'),
+     ('tutorials/runtime-contract-in-practice/', 'chart-timeline-variant', 'Inspect a trace', 'Follow a decision through a recorded run.')
+  ] %}
+  <a href="{{ path | url }}"><span class="md-icon">{% include ".icons/material/" ~ icon ~ ".svg" %}</span><div><strong>{{ title }} →</strong><small>{{ summary }}</small></div></a>
+  {% endfor %}
+</nav>
+<div class="fg-reference">{{ page.content }}</div>
+{% endblock %}

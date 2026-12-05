@@ -17,12 +17,67 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  cli-downloads:
+    name: Build standalone CLI (${{ matrix.platform }})
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        include:
+          - runner: macos-15
+            platform: macos-arm64
+            arch: arm64
+            macos_target: "15.0"
+          - runner: ubuntu-24.04
+            platform: ubuntu-x86_64
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Build and test the downloadable archive
+        env:
+          ARCHIVE: docs/downloads/muesli-bt-${{ matrix.platform }}.tar.gz
+          EXPECTED_ARCH: ${{ matrix.arch }}
+          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.macos_target }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          cmake -S . -B build/cli -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DMUESLI_BT_BUILD_INTEGRATION_PYBULLET=OFF \
+            -DMUESLI_BT_BUILD_INTEGRATION_WEBOTS=OFF \
+            -DMUESLI_BT_BUILD_INTEGRATION_BOOSTER=OFF \
+            -DMUESLI_BT_BUILD_INTEGRATION_ROS2=OFF \
+            -DMUESLI_BT_BUILD_MODEL_SERVICE_BRIDGE=OFF
+          cmake --build build/cli --parallel --target muslisp
+          cmake --install build/cli --prefix "$PWD/build/cli-stage"
+          bash scripts/package-release.sh build/cli-stage "$ARCHIVE"
+
+      - name: Upload the archive and checksum
+        uses: actions/upload-artifact@v7
+        with:
+          name: docs-cli-${{ matrix.platform }}
+          path: |
+            docs/downloads/muesli-bt-${{ matrix.platform }}.tar.gz
+            docs/downloads/muesli-bt-${{ matrix.platform }}.tar.gz.sha256
+          if-no-files-found: error
+
   build:
+    needs: cli-downloads
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+
+      - name: Stage standalone downloads
+        uses: actions/download-artifact@v8
+        with:
+          pattern: docs-cli-*
+          path: docs/downloads
+          merge-multiple: true
 
       - name: Setup Python
         uses: actions/setup-python@v6
@@ -55,6 +110,17 @@ jobs:
 
       - name: Build docs
         run: .venv-py311/bin/python -m mkdocs build --strict
+
+      - name: Verify downloads and their quickstart links in the rendered site
+        working-directory: site/downloads
+        run: |
+          for platform in macos-arm64 ubuntu-x86_64; do
+            archive="muesli-bt-${platform}.tar.gz"
+            sha256sum --check "${archive}.sha256"
+            for file in "$archive" "${archive}.sha256"; do
+              grep -Fq "href=\"../downloads/${file}\"" ../getting-started-10min/index.html
+            done
+          done
 
       - name: Run docs quality checks
         run: |

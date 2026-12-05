@@ -11,7 +11,7 @@ Use GitHub issues for:
 
 Use the documentation first for:
 
-- [first 10 minutes](docs/getting-started-10min.md);
+- [run your first tree](docs/getting-started-10min.md);
 - [choose your path](docs/getting-oriented/choose-your-path.md);
 - [known limitations](docs/known-limitations.md);
 - [runtime contract v1](docs/contracts/runtime-contract-v1.md).

@@ -186,7 +186,7 @@ The resulting `ledger.csv` has one row per provider output and replay policy
 `missing-33.csv` exposes all 33 previously omitted requests under each policy
 (99 rows). `ledger.json` keeps 896 request entries and exact timing numerators
 and denominators. The complete audit source is
-[`reanalyse_wp11.py`](../../examples/air_hockey_model_mediated_defence/reanalyse_wp11.py).
+[`reanalyse_wp11.py`](https://github.com/unswei/muesli-bt/blob/main/examples/air_hockey_model_mediated_defence/reanalyse_wp11.py).
 
 For WP8, retrieve the sealed run manifests, trial summaries, campaign summary,
 protocol, paper shot manifest and checksum manifest. Supplying the original WP7
@@ -210,9 +210,9 @@ uv run --with 'jsonschema>=4.20,<5' \
   --output /path/to/new-reporting-output/wp9-wp10
 ```
 
-The complete sources are [`reanalyse_wp8.py`](../../examples/air_hockey_model_mediated_defence/reanalyse_wp8.py),
-[`reanalyse_wp9_wp10.py`](../../examples/air_hockey_model_mediated_defence/reanalyse_wp9_wp10.py)
-and the [shot-cluster helper](../../examples/air_hockey_model_mediated_defence/analysis/clustered_reporting.py).
+The complete sources are [`reanalyse_wp8.py`](https://github.com/unswei/muesli-bt/blob/main/examples/air_hockey_model_mediated_defence/reanalyse_wp8.py),
+[`reanalyse_wp9_wp10.py`](https://github.com/unswei/muesli-bt/blob/main/examples/air_hockey_model_mediated_defence/reanalyse_wp9_wp10.py)
+and the [shot-cluster helper](https://github.com/unswei/muesli-bt/blob/main/examples/air_hockey_model_mediated_defence/analysis/clustered_reporting.py).
 
 ## gotchas
 
@@ -230,4 +230,4 @@ and the [shot-cluster helper](../../examples/air_hockey_model_mediated_defence/a
 
 - [air-hockey model-mediated defence](air-hockey-model-mediated-defence.md)
 - [live closed-loop comparison](air-hockey-live-closed-loop.md)
-- [ICRA revision plan](../project/icra-2027-revision-plan.md)
+- [invocation-scoped authority](../bt/invocation-scoped-authority.md)

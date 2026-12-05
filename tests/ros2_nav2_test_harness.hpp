@@ -25,6 +25,7 @@ public:
         reject_goal,
         accept_abort,
         accept_delay,
+        wait_for_result_release,
         slow_goal_accept
     };
 
@@ -71,6 +72,7 @@ public:
 
     ~nav2_fake_action_server() {
         running_.store(false, std::memory_order_release);
+        release_result();
         if (spin_thread_.joinable()) {
             spin_thread_.join();
         }
@@ -91,6 +93,13 @@ public:
 
     [[nodiscard]] const std::string& action_name() const {
         return action_name_;
+    }
+
+    // One-shot barrier for a scripted goal. It can open before the worker
+    // reaches it, and teardown opens it if a test assertion fails.
+    void release_result() {
+        result_released_.store(true);
+        result_released_.notify_all();
     }
 
     [[nodiscard]] bool wait_for_goal_count(std::size_t expected, std::chrono::milliseconds timeout) const {
@@ -139,6 +148,18 @@ private:
     }
 
     void execute(const std::shared_ptr<rclcpp_action::ServerGoalHandle<nav2_msgs::action::NavigateToPose>>& goal_handle) {
+        if (mode_ == mode::wait_for_result_release) {
+            result_released_.wait(false);
+            if (running_.load()) {
+                auto result = std::make_shared<nav2_msgs::action::NavigateToPose::Result>();
+                if (goal_handle->is_canceling()) {
+                    goal_handle->canceled(result);
+                } else {
+                    goal_handle->succeed(result);
+                }
+            }
+            return;
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
         auto feedback = std::make_shared<nav2_msgs::action::NavigateToPose::Feedback>();
         feedback->current_pose.header.frame_id = "map";
@@ -177,6 +198,7 @@ private:
     std::unique_ptr<rclcpp::executors::SingleThreadedExecutor> executor_{};
     rclcpp_action::Server<nav2_msgs::action::NavigateToPose>::SharedPtr server_{};
     std::atomic<bool> running_{true};
+    std::atomic<bool> result_released_{false};
     std::thread spin_thread_{};
     mutable std::mutex mutex_{};
     mutable std::mutex workers_mutex_{};

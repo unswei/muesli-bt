@@ -1,80 +1,77 @@
-# first 10 minutes
+# run your first tree
 
-This page is the fastest route from clone to a working runtime and a validated canonical event log.
+A small wheeled robot can move when its path is known to be clear. What should it do when that observation disappears? Run the example twice and watch the command change. Allow about five minutes with a prebuilt download, a terminal and a text editor.
 
-It avoids ROS2, Webots, Isaac, VLA, and benchmark material.
+## 1. unpack the starter
 
-## prerequisites
+Choose your platform. Download both files into your Downloads folder and follow the unpacking command. The starter contains the `muslisp` interpreter and the editable `drive-or-hold.lisp` file. Everything runs locally.
 
-- CMake 3.20+
-- Ninja
-- C++20 compiler
-- Python 3.11 for validation tooling
+<!-- starter-downloads -->
 
-## build
+For a different platform or a source checkout, follow [build from source](#build-from-source).
 
-```bash
-git clone https://github.com/unswei/muesli-bt.git
-cd muesli-bt
-cmake --preset dev
-cmake --build --preset dev -j
+## 2. run with a clear path
+
+From the unpacked directory, run the example.
+
+```sh
+./bin/muslisp drive-or-hold.lisp
 ```
 
-Expected result:
+Look for this line in the output.
 
 ```text
-[100%] Built target muslisp
+(command 1)
 ```
 
-The exact target list can differ by platform and enabled integrations.
+**Move.** The tree received an `obstacle-clear` observation and wrote command `1` to its [blackboard](terminology.md), the memory it uses during execution. The command is simulated.
 
-## run the smallest BT
+## 3. take away the observation
 
-```bash
-./build/dev/muslisp examples/bt/hello_bt.lisp
+Open `drive-or-hold.lisp` in your text editor (or type `nano drive-or-hold.lisp` in the same terminal). Find this line.
+
+```lisp
+(define observed '((obstacle-clear #t)))
 ```
 
-You should see approximately:
+Replace it with an empty observation list and save the file. In nano, press Ctrl+O, Enter, then Ctrl+X.
+
+```lisp
+(define observed '())
+```
+
+What command do you expect now? Run the same file again.
+
+```sh
+./bin/muslisp drive-or-hold.lisp
+```
 
 ```text
-<bt_def:1>
-<bt_instance:1>
-running
-success
-("...tick_end..." "...tick_ok...")
+(command 0)
 ```
 
-The first two object ids can vary. The important result is that the first tick returns `running`, the second tick returns `success`, and the final line contains canonical event-log records from the in-memory ring.
+**Hold.** The first branch checks whether the key exists. Without the key, that branch fails and the selector takes the fallback, which writes `0`. Setting the value to `#f` would keep the key present. Restore the original line and rerun to get Move again.
 
-## validate a log
+??? example "Read the complete example"
+    ```lisp
+    --8<-- "examples/bt/drive-or-hold.lisp"
+    ```
 
-Create the Python environment once:
+## where next
 
-```bash
-./scripts/setup-python-env.sh
+[Follow a tick through its event log](tutorials/runtime-contract-in-practice.md) to see which nodes ran and validate the recorded events. If you have an integration in mind, the [advanced guides](getting-oriented/choose-your-path.md) take you straight to C++, Nav2, planning or agent-proposed behaviour.
+
+## build from source
+
+Use this route if your OS or CPU differs from the downloads, or if macOS blocks the download because it has no Developer ID signature. Building takes additional time. You need Git, CMake 3.20 or newer, Ninja and a C++20 compiler. On macOS or Linux, open a terminal in the [project source](https://github.com/unswei/muesli-bt) and run the following from the repository root.
+
+```sh
+cmake --preset core-only
+cmake --build --preset core-only --parallel --target muslisp
+mkdir -p build/first-tree/bin
+cp build/core-only/muslisp build/first-tree/bin/
+cp examples/bt/drive-or-hold.lisp build/first-tree/
+cd build/first-tree
 ```
 
-Then run:
-
-```bash
-make verify-install
-```
-
-Expected output:
-
-```text
-verify-install passed: /path/to/muesli-bt/logs/verify-install.mbt.evt.v1.jsonl
-```
-
-Expected artefact:
-
-- `logs/verify-install.mbt.evt.v1.jsonl`
-
-That file is a canonical `mbt.evt.v1` JSONL event log validated against the checked-in schema.
-
-## next
-
-- [Hello BT](examples/hello-bt.md)
-- [Lisp basics](examples/lisp-basics.md)
-- [Runtime contract in practice](tutorials/runtime-contract-in-practice.md)
-- [PyBullet e-puck-style goal seeking](examples/pybullet-epuck-goal.md)
+Continue at [run with a clear path](#2-run-with-a-clear-path). For dependency installation and other build options, see [getting started](getting-started.md).

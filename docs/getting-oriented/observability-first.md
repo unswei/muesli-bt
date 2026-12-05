@@ -31,7 +31,7 @@ Canonical logs make traces comparable across core-only runs, simulator runs, and
 
 ## how replay works
 
-Replay validation uses the event stream to check ordering, completed tick structure, runtime outcomes, and first divergence when two traces differ.
+Replay validation checks event ordering and tick completion. With two traces, it can identify the first divergence. [Check the recorded two-tick fixture](../tutorials/runtime-contract-in-practice.md#compare-a-replay-fixture) to see the validator report its event count and completed ticks.
 
 Start with:
 

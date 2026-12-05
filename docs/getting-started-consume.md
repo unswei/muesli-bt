@@ -47,6 +47,15 @@ cmake --build build/install-core --parallel
 cmake --install build/install-core
 ```
 
+Source installs from the current development tree include the CLI and a small
+behaviour tree. From the repository root, copy `drive-or-hold.lisp` from
+`build/install-root/share/muesli_bt/examples/` into your working directory.
+Run `build/install-root/bin/muslisp drive-or-hold.lisp`.
+The example prints `(command 1)` when the clearance observation is present.
+Release archives built from this tree also put the editable example at the
+archive root for the command `./bin/muslisp drive-or-hold.lisp`.
+The generic v0.8.0 archives contain the SDK only.
+
 Consume from another project:
 
 ```cmake

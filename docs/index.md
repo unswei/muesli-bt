@@ -1,38 +1,14 @@
-# muesli-bt documentation
+---
+title: muesli-bt field guide
+template: field-guide.html
+hide:
+  - navigation
+  - toc
+---
 
-## what muesli-bt is
+## how muesli-bt works
 
-`muesli-bt` is a compact Lisp-authored Behaviour Tree runtime for robotics. It combines task-level BT execution, bounded-time planning, cancellable asynchronous jobs, and canonical event logs in one runtime contract.
-
-It is for task-level decision logic. It is not a hard real-time servo controller, robot driver stack, or replacement for ROS2, Nav2, or MoveIt.
-
-The supported core is the task-level runtime contract: BT ticking, bounded planning, cancellable async work, host-side validation, and replayable event logs.
-
-## the core idea
-
-![muesli-bt architecture](assets/architecture-at-a-glance.svg)
-
-Lisp source defines inspectable BT task logic. Host backends provide robot or simulator IO. Long-running planner and model work is submitted, polled, cancelled, and logged through the runtime contract. Canonical `mbt.evt.v1` traces support validation, replay, and evidence review.
-
-## what makes it different
-
-- Lisp-authored Behaviour Trees with explicit tick semantics.
-- Bounded-time planning inside ticks.
-- Cancellable async/VLA jobs.
-- Canonical event logs and replay/conformance tooling.
-
-## choose your path
-
-- [write and run a small BT](getting-oriented/choose-your-path.md#write-and-run-a-small-bt)
-- [connect a robot or simulator](getting-oriented/choose-your-path.md#connect-a-robot-or-simulator)
-- [inspect logs and replay evidence](getting-oriented/choose-your-path.md#inspect-logs-and-replay-evidence)
-- [use advanced planner, VLA, or generated-fragment features](getting-oriented/choose-your-path.md#use-advanced-planner-vla-or-generated-fragment-features)
-
-## first runnable path
-
-Start with [first 10 minutes](getting-started-10min.md). It builds the runtime, runs the smallest BT, and validates a canonical event log.
-
-If you want the longer setup page, use [getting started](getting-started.md).
+A behaviour tree chooses what a robot should do on each tick. You write the tree in Lisp. Your host application supplies observations and carries out the selected actions. When an action takes several ticks, the runtime can track it and record the outcome in an event log. [How execution works](getting-oriented/how-execution-works.md) · [Run the editable example](getting-started-10min.md) · [Advanced guides](getting-oriented/choose-your-path.md)
 
 ## current maturity
 

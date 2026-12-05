@@ -100,19 +100,9 @@ Small canonical event-log excerpt:
 
 ## quickstart
 
-Core runtime path:
+Try the [Field Guide quickstart](https://unswei.github.io/muesli-bt/getting-started-10min/) to run a small robot behaviour tree. The starter pairs the `muslisp` interpreter with an editable Lisp file. Run it once for `(command 1)` (Move), remove the clearance observation, then rerun it for `(command 0)` (Hold).
 
-```bash
-cmake --preset dev
-cmake --build --preset dev -j
-./build/dev/muslisp examples/bt/hello_bt.lisp
-./scripts/setup-python-env.sh
-make verify-install
-```
-
-`make verify-install` writes and validates `logs/verify-install.mbt.evt.v1.jsonl`.
-
-For the shortest walkthrough, use [first 10 minutes](docs/getting-started-10min.md). For fuller setup options, use [getting started](docs/getting-started.md).
+From a source checkout, use the [quickstart build instructions](docs/getting-started-10min.md#build-from-source). For C++ embedding, Nav2, or agent-proposed recovery, go straight to the [advanced guides](docs/getting-oriented/choose-your-path.md).
 
 ## first examples
 
@@ -122,7 +112,7 @@ For the shortest walkthrough, use [first 10 minutes](docs/getting-started-10min.
 
 ## documentation
 
-- New users: [choose your path](docs/getting-oriented/choose-your-path.md), [what is muesli-bt](docs/getting-oriented/what-is-muesli-bt.md), [first 10 minutes](docs/getting-started-10min.md), [minimal real BT](docs/examples/minimal-real-bt.md).
+- New users: [run your first tree](docs/getting-started-10min.md), [what is muesli-bt](docs/getting-oriented/what-is-muesli-bt.md), [minimal real BT](docs/examples/minimal-real-bt.md).
 - BT users: [BT introduction](docs/bt/intro.md), [BT syntax](docs/bt/syntax.md), [why not just BehaviorTree.CPP?](docs/getting-oriented/why-not-btcpp.md).
 - Robot and simulator integration: [embedding a minimal robot loop](docs/tutorials/embedding-minimal-robot-loop.md), [integration overview](docs/integration/overview.md), [env API](docs/integration/env-api.md), [ROS2 tutorial](docs/integration/ros2-tutorial.md).
 - Tool builders and evaluators: [runtime contract v1](docs/contracts/runtime-contract-v1.md), [conformance levels](docs/contracts/conformance.md), [evidence index](docs/evidence/index.md).

@@ -1,0 +1,22 @@
+<header class="md-header fg-mast" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Site navigation">
+    <label class="md-header__button md-icon" for="__drawer" aria-label="Open navigation">
+      {% include ".icons/material/menu.svg" %}
+    </label>
+    <a class="fg-brand" href="{{ nav.homepage.url | url }}">
+      <span class="md-icon">{% include ".icons/material/book-open-page-variant-outline.svg" %}</span>
+      muesli-bt
+    </a>
+    <div class="fg-nav">
+      <a href="{{ 'getting-started-10min/' | url }}">Quickstart</a>
+      <a href="{{ 'getting-oriented/choose-your-path/' | url }}">Advanced guides</a>
+      <a href="{{ 'language/reference/' | url }}">Reference</a>
+    </div>
+    {% if "material/search" in config.plugins %}
+      <label class="md-header__button md-icon" for="__search" aria-label="Search">
+        {% include ".icons/material/magnify.svg" %}
+      </label>
+      {% include "partials/search.html" %}
+    {% endif %}
+  </nav>
+</header>
