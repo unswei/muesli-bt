@@ -5,6 +5,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <functional>
+#include <future>
 #include <iostream>
 #include <memory>
 #include <mutex>
@@ -379,6 +380,67 @@ void test_duplicate_completion_distinguishes_ordinary_async_from_terminal_claim(
   }
 }
 
+void test_timeout_retains_completion_published_during_poll()
+{
+  deterministic_coordinator coordinator(
+      "context-a", {{.sequence = 1, .at = 0ms, .kind = task_event_kind::enter_model_branch}});
+  const request_record first = start_request(coordinator);
+  const request_record second = coordinator.submit_request(500ms);
+
+  struct ordered_provider final : proposal_provider
+  {
+    explicit ordered_provider(std::uint64_t first_id) : first_id(first_id) {}
+
+    provider_result infer(const request_record& request) override
+    {
+      if (request.request_id == first_id)
+      {
+        first_finished.set_value_at_thread_exit();
+      }
+      else
+      {
+        // The timeout only bounds a broken test. The first commit releases the gate.
+        if (release_second.get_future().wait_for(2s) != std::future_status::ready)
+        {
+          throw std::runtime_error("first commit never released the second provider");
+        }
+        second_finished.set_value_at_thread_exit();
+      }
+      return valid_result();
+    }
+
+    const std::uint64_t first_id;
+    std::promise<void> first_finished;
+    std::promise<void> release_second;
+    std::promise<void> second_finished;
+  };
+
+  auto provider = std::make_shared<ordered_provider>(first.request_id);
+  effect_recorder recorder([&](const request_record& request, logical_time at)
+  {
+    if (request.request_id == first.request_id)
+    {
+      // poll already drained its queue. Finish the second worker before this
+      // poll reaps workers, so only the next poll can process its notification.
+      provider->release_second.set_value();
+      check(provider->second_finished.get_future().wait_for(2s) == std::future_status::ready,
+            "second worker did not finish during the first poll");
+    }
+    return coordinator.assess(request, at);
+  });
+  timeout_variant variant(provider, recorder, [&coordinator] { return coordinator.now(); });
+  variant.submit(first);
+  check(provider->first_finished.get_future().wait_for(2s) == std::future_status::ready,
+        "first worker did not finish");
+  variant.submit(second);
+  const variant_update first_poll = variant.poll(200ms);
+  check(first_poll.provider_completions == 1 && first_poll.commits == 1,
+        "first poll should admit only the first notification");
+  const variant_update second_poll = variant.poll(210ms);
+  check(second_poll.provider_completions == 1 && second_poll.commits == 1,
+        "a finished worker must retain its terminal claim until its queued completion is polled");
+}
+
 void test_timeout_explicit_cancel_owns_one_terminal_outcome()
 {
   deterministic_coordinator coordinator(
@@ -422,6 +484,7 @@ int main()
       {"B2 context limitation", test_timeout_variant_does_not_gain_context_authority},
       {"duplicate completion terminal ownership",
        test_duplicate_completion_distinguishes_ordinary_async_from_terminal_claim},
+      {"B2 completion published during poll", test_timeout_retains_completion_published_during_poll},
       {"B2 explicit cancellation terminal ownership",
        test_timeout_explicit_cancel_owns_one_terminal_outcome},
   };

@@ -681,9 +681,11 @@ private:
     std::vector<std::unique_ptr<worker_job>> finished;
     {
       std::lock_guard lock(mutex_);
+      // A worker can finish just after this poll drains the completion queue.
+      // Keep its claim record until a poll or cancellation owns the outcome.
       auto first_finished = std::stable_partition(jobs_.begin(), jobs_.end(),
                                                   [](const std::unique_ptr<worker_job>& job)
-                                                  { return !job->finished.load(); });
+                                                  { return !job->finished.load() || !job->terminal_claimed; });
       std::move(first_finished, jobs_.end(), std::back_inserter(finished));
       jobs_.erase(first_finished, jobs_.end());
     }

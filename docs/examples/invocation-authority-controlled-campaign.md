@@ -42,7 +42,7 @@ selector evaluates the authored fallback in that tick; fallback returns
 boolean dispatch API itself.
 
 The timeout-only adapter makes one deadline terminal claim and requests
-best-effort cancellation. It deliberately does not check branch epoch,
+best-effort cancellation. A finished worker retains its request until a poll or cancellation claims its outcome. This allows a completion queued during a poll to be consumed on the next poll. It deliberately does not check branch epoch,
 generation, context identity or dispatch authority. The invocation-scoped
 adapter translates the experiment provider response into a production VLA
 response. Production `vla-request`, `vla-wait`, the approach-pose validator and
