@@ -6,7 +6,7 @@ Use the public `v1.0` direction page under `docs/project/v1-direction.md` for th
 
 ## next
 
-- `v0.9.0`: add a Nav2-backed capability lane for the flagship wheeled robot while keeping ROS2 as a thin transport plus capability host surface
+- `v0.9.0`: exercise the existing Nav2 adapter through interrupted inspections, compare it with a native ROS 2 executive, and capture a live-stack run
 - `v0.9.0`: add one physical wheeled runbook with required artefacts, plus a clear Nav2/rosbag-backed fallback posture if hardware readiness slips
 - `v0.9.0`: add reproducible flagship experiment manifests, figure scripts, trace bundle generation, and one fair BehaviorTree.CPP matched baseline for the same scenario
 - `v0.9.0`: apply the experimental live runtime tick-boundary subtree install path to the generated guarded recovery evidence lane and decide whether any Lisp-facing install helper is needed before `v1.0.0`
@@ -17,14 +17,14 @@ Use the public `v1.0` direction page under `docs/project/v1-direction.md` for th
 ## status notes
 
 - released: supported runtime/API/example surfaces through the latest tagged release
-- experimental: implemented evidence paths that are not yet a stable external dependency surface, including Lisp DSL round-trip/hash evidence, generated-fragment rejection fixtures, and the model-service/MiniVLA evidence lane
+- experimental: implemented evidence paths that are not yet a stable external dependency surface, including Lisp DSL round-trip/hash evidence, generated-fragment rejection fixtures, the model-service/MiniVLA evidence lane, and the Nav2 action client exercised against a fake server
 - contract-only: documented host capability boundaries such as `cap.motion.v1` and `cap.perception.scene.v1`
-- planned: roadmap work that is not implemented as a release surface, including production VLA providers, physical or simulator host dispatch beyond the mock-host handoff, Nav2 adapters, MoveIt adapters, and generated subtree execution
+- planned: roadmap work that is not implemented as a release surface, including production VLA providers, model-backed dispatch on a physical robot, live Nav2 inspection evidence, MoveIt adapters, and generated subtree execution
 
 ## later
 
 - `v0.9.0`: polish the flagship wheeled demo flow, assets, and reproducible run/log inspection steps
-- `v0.9.0`: add one current Isaac Sim demo through ROS before `v1.0.0`, but keep it as a deployability/demo lane rather than a new semantic surface
+- `v0.9.0`: keep the existing TurtleBot3 Isaac Sim showcase reproducible on the released odometry and velocity transport
 - `v0.9.0`: finish the checked-in H1 Isaac demo with one Ubuntu 22.04 + Humble + NVIDIA smoke run, then freeze scope unless a concrete demo bug appears
 - `v0.9.0`: keep the H1 Isaac demo as a bounded deployability lane and do not let it displace replay parity, model-service evidence, or cross-transport evidence
 - `v0.9.0`: if the wheeled flagship is already secure, consider one second serious scenario built around a simulated robot arm, with Towers of Hanoi as the preferred target only if the simulator, MoveIt path, and perception stack stay reproducible

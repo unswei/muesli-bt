@@ -1,7 +1,7 @@
 # pybullet: e-puck-style goal seeking
 
 <video controls muted loop playsinline width="100%">
-  <source src="../assets/demos/pybullet-epuck-goal/showcase.mp4" type="video/mp4">
+  <source src="../../assets/demos/pybullet-epuck-goal/showcase.mp4" type="video/mp4">
 </video>
 
 ![PyBullet e-puck-style scene](../assets/demos/pybullet-epuck-goal/scene.png)

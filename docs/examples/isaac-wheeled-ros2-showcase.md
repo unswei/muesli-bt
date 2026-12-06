@@ -16,7 +16,7 @@ The demo is designed to be easy to stage, easy to record, and easy to repeat.
 
 The bundled clip and still come from a live ROS 2 run of `muesli-bt` against the Isaac scene below. The video is a short excerpt from the start of the run so the robot stays clearly visible in frame.
 
-<video controls loop muted playsinline src="../assets/demos/isaac-turtlebot3/showcase.mp4"></video>
+<video controls loop muted playsinline src="../../assets/demos/isaac-turtlebot3/showcase.mp4"></video>
 
 ![TurtleBot3 Burger in Isaac Sim](../assets/demos/isaac-turtlebot3/scene.png)
 

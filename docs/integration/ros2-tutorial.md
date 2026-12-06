@@ -76,6 +76,8 @@ The current supported baseline is:
 
 ### build the ROS2 runner
 
+Start in the repository root on Ubuntu 22.04 with ROS 2 Humble, CMake, Ninja and a C++20 compiler installed. The ROS integration also builds the experimental Nav2 action client, so install its message definitions (`sudo apt install ros-humble-nav2-msgs`) if your Humble installation lacks them. The odometry example uses the publisher below and can run without a Nav2 server.
+
 ```bash
 source /opt/ros/humble/setup.bash
 cmake -S . -B build/linux-ros2 -G Ninja \

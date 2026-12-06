@@ -20,9 +20,9 @@ ROS2 support is a thin host integration layer. It does not redefine core BT sema
 
 ## Nav2 and MoveIt
 
-Nav2 and MoveIt adapters are roadmap items unless listed as released in the status table or release notes.
+The experimental Nav2 adapter sends `NavigateToPose` goals through `cap.navigation.v1`. A fake action server exercises the transport. The checked-in live-stack manifest still records `pending_real_stack_capture`. The inspection roadmap tracks the native ROS comparison and the evidence needed for deployment. [Fake-server evidence](evidence/nav2-capability-fake-server.md) · [Live-stack capture status](evidence/wheeled-flagship-nav2-real-stack.md) · [Inspection roadmap](project/nav2-inspection-roadmap.md)
 
-The `v1.0.0` flagship direction prefers physical wheeled evidence, with a Nav2/rosbag-backed fallback if hardware readiness slips. That does not make Nav2 a released adapter before the relevant release note exists.
+MoveIt integration remains planned. [Roadmap to 1.0](roadmap-to-1.0.md)
 
 ## Lisp authoring
 

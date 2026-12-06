@@ -126,6 +126,7 @@ jobs:
         run: |
           python3 ./scripts/check-readme-links.py
           python3 ./scripts/check-docs-links.py
+          python3 ./scripts/check-site-media.py site --base-path /muesli-bt/
           python3 ./scripts/check-mkdocs-nav.py
           python3 ./scripts/check-status-labels.py
           python3 ./scripts/check-reference-coverage.py

@@ -6,7 +6,7 @@ Use this page to build the runtime from source, run the test suite and verify th
 
 ## pick a path
 
-### core runtime only
+### build and verify the runtime
 
 Use this path if you want Lisp, Behaviour Trees, canonical logging, and tests without ROS2:
 
@@ -32,16 +32,7 @@ PYTHONPATH=build/dev/python \
 
 ### ROS2 path
 
-Use this path only on a ROS2 Humble host, normally Ubuntu 22.04:
-
-```bash
-cmake --preset linux-ros2
-cmake --build --preset linux-ros2 -j
-./build/linux-ros2/muslisp_ros2 examples/repl_scripts/ros2-flagship-goal.lisp
-python3 tools/validate_log.py build/linux-ros2/ros2-flagship-goal/events.jsonl
-```
-
-ROS2 remains a thin host integration layer. It does not redefine the core BT semantics.
+On Ubuntu 22.04 with ROS 2 Humble, build the `muslisp_ros2` runner from source. The [ROS 2 tutorial](integration/ros2-tutorial.md#build-the-ros2-runner) gives the CMake command, the odometry publisher to run in a second terminal, and the expected event log. For the optional Nav2 action-client tests, follow the [inspection roadmap](project/nav2-inspection-roadmap.md#running-the-first-redirect-test).
 
 ## What You Will Have Working After This Page
 
@@ -70,7 +61,7 @@ cmake --build --preset dev -j
 ctest --preset dev
 ```
 
-Core-only boundary check (no optional integrations):
+To run the portable tests with PyBullet, Webots and ROS 2 disabled:
 
 ```bash
 cmake --preset core-only
@@ -78,7 +69,7 @@ cmake --build --preset core-only -j
 ctest --preset core-only
 ```
 
-The `core-only` preset explicitly keeps `MUESLI_BT_BUILD_INTEGRATION_ROS2=OFF`, so this path remains portable across supported non-ROS developer hosts such as Linux and macOS.
+The `core-only` preset can run on Linux and macOS without a ROS installation.
 
 Install verification (canonical event stream + schema validation):
 

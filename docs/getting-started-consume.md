@@ -41,6 +41,7 @@ cmake -S . -B build/install-core -G Ninja \
   -DMUESLI_BT_BUILD_INTEGRATION_PYBULLET=OFF \
   -DMUESLI_BT_BUILD_INTEGRATION_WEBOTS=OFF \
   -DMUESLI_BT_BUILD_INTEGRATION_ROS2=OFF \
+  -DMUESLI_BT_BUILD_INTEGRATION_BOOSTER=OFF \
   -DMUESLI_BT_BUILD_PYTHON_BRIDGE=OFF \
   -DMUESLI_BT_BUILD_WEBOTS_EXAMPLES=OFF
 cmake --build build/install-core --parallel
@@ -52,9 +53,7 @@ behaviour tree. From the repository root, copy `drive-or-hold.lisp` from
 `build/install-root/share/muesli_bt/examples/` into your working directory.
 Run `build/install-root/bin/muslisp drive-or-hold.lisp`.
 The example prints `(command 1)` when the clearance observation is present.
-Release archives built from this tree also put the editable example at the
-archive root for the command `./bin/muslisp drive-or-hold.lisp`.
-The generic v0.8.0 archives contain the SDK only.
+The [Field Guide quickstart](getting-started-10min.md) provides tested macOS and Ubuntu starter downloads from the same revision as the published guide. Each starter puts the editable example at its root for `./bin/muslisp drive-or-hold.lisp`. For a version-pinned C++ SDK, the generic [v0.8.0 release archives](https://github.com/unswei/muesli-bt/releases/tag/v0.8.0) contain the SDK only.
 
 Consume from another project:
 

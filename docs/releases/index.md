@@ -21,7 +21,7 @@ Each release note should record:
 - compatibility notes for runtime contract and event schema
 - migration notes for consumers where relevant
 
-The changelog stays cumulative. Release notes stay tag-specific.
+Each release note describes its tag. The changelog also covers development since the latest release. The [Field Guide quickstart](../getting-started-10min.md) publishes the interpreter and editable example alongside the website for readers who want the starter download.
 
 ## api / syntax
 
