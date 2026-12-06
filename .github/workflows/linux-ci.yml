@@ -336,14 +336,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
       - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build g++
+          python -m pip install 'jsonschema>=4.23' 'numpy>=1.26'
 
       - name: Configure simulator conformance build
         run: |
           cmake -S . -B build/conformance-l1 -G Ninja \
+            -DPython3_EXECUTABLE="$(command -v python)" \
             -DCMAKE_BUILD_TYPE=Release \
             -DMUESLI_BT_BUILD_INTEGRATION_PYBULLET=ON \
             -DMUESLI_BT_BUILD_INTEGRATION_WEBOTS=OFF \
@@ -551,13 +558,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build clang g++
-          python -m pip install jsonschema
+          python -m pip install 'jsonschema>=4.23' 'numpy>=1.26'
 
       - name: Configure (Debug preset)
         env:
           CC: ${{ matrix.cc }}
           CXX: ${{ matrix.cxx }}
-        run: cmake --preset dev -DMUESLI_BT_BUILD_INTEGRATION_ROS2=OFF
+        run: cmake --preset dev -DPython3_EXECUTABLE="$(command -v python)" -DMUESLI_BT_BUILD_INTEGRATION_ROS2=OFF
 
       - name: Build
         run: cmake --build --preset dev --parallel
@@ -582,14 +589,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
       - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build clang
+          python -m pip install 'jsonschema>=4.23' 'numpy>=1.26'
 
       - name: Configure core-only with sanitizer
         run: |
           cmake -S . -B build/sanitizer-${{ matrix.sanitizer }} -G Ninja \
+            -DPython3_EXECUTABLE="$(command -v python)" \
             -DCMAKE_BUILD_TYPE=Debug \
             -DCMAKE_C_COMPILER=clang \
             -DCMAKE_CXX_COMPILER=clang++ \
@@ -618,14 +632,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
       - name: Install build dependencies
         run: |
           brew update
           brew install ninja
+          python -m pip install 'jsonschema>=4.23' 'numpy>=1.26'
 
       - name: Configure core-only build
         run: |
           cmake -S . -B build/macos-core -G Ninja \
+            -DPython3_EXECUTABLE="$(command -v python)" \
             -DCMAKE_BUILD_TYPE=Debug \
             -DMUESLI_BT_BUILD_INTEGRATION_ROS2=OFF \
             -DMUESLI_BT_BUILD_INTEGRATION_PYBULLET=OFF \
@@ -648,55 +669,27 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Install build dependencies
+      - name: Install Ninja and stage the Webots SDK
+        env:
+          WEBOTS_RELEASE: R2027a
+          WEBOTS_DMG_SHA256: 869d8a21562c04dc26544b00738105f18d417d66c8fd9fdc7d225f9d9799156a
         run: |
           set -euo pipefail
-          if ! brew list ninja >/dev/null 2>&1; then
+          if ! command -v ninja >/dev/null; then
             HOMEBREW_NO_AUTO_UPDATE=1 brew install ninja
           fi
 
-          # The Webots cask occasionally flakes on transient network issues.
-          if [ -d /Applications/Webots.app/Contents/lib/controller ]; then
-            echo "Webots already present at /Applications/Webots.app"
-            exit 0
-          fi
+          cd "$RUNNER_TEMP"
+          dmg="webots-${WEBOTS_RELEASE}.dmg"
+          curl --fail --location --silent --show-error --retry 3 --output "$dmg" \
+            "https://github.com/cyberbotics/webots/releases/download/${WEBOTS_RELEASE}/${dmg}"
+          echo "$WEBOTS_DMG_SHA256  $dmg" | shasum -a 256 --check
 
-          attempts=0
-          until [ "$attempts" -ge 3 ]; do
-            attempts=$((attempts + 1))
-            if HOMEBREW_NO_AUTO_UPDATE=1 brew install --cask webots; then
-              break
-            fi
-
-            echo "webots cask install attempt ${attempts} failed"
-            if [ "$attempts" -ge 3 ]; then
-              echo "webots cask install failed after ${attempts} attempts"
-              brew info --cask webots || true
-              exit 1
-            fi
-
-            sleep 20
-          done
-
-      - name: Discover Webots home
-        run: |
-          set -euo pipefail
-          for _ in $(seq 1 12); do
-            if [ -d /Applications/Webots.app/Contents/lib/controller ]; then
-              echo "WEBOTS_HOME=/Applications/Webots.app" >> "$GITHUB_ENV"
-              exit 0
-            fi
-            app_path="$(ls -d /Applications/Webots*.app 2>/dev/null | head -n 1 || true)"
-            if [ -n "$app_path" ] && [ -d "$app_path/Contents/lib/controller" ]; then
-              echo "WEBOTS_HOME=${app_path}" >> "$GITHUB_ENV"
-              exit 0
-            fi
-            sleep 5
-          done
-
-          echo "Webots installation not found under /Applications"
-          ls -la /Applications || true
-          exit 1
+          mount_dir=$(mktemp -d "$RUNNER_TEMP/webots-dmg.XXXXXX")
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" "$dmg"
+          trap 'hdiutil detach "$mount_dir"' EXIT
+          ditto "$mount_dir/Webots.app" "$RUNNER_TEMP/Webots.app"
+          echo "WEBOTS_HOME=$RUNNER_TEMP/Webots.app" >> "$GITHUB_ENV"
 
       - name: Configure runtime install build (Webots enabled)
         run: |
@@ -732,9 +725,18 @@ jobs:
         run: |
           set -euo pipefail
           test -x ./build/macos-webots-consumer/mbt_inspector_webots_smoketest
-          otool -l ./build/macos-webots-consumer/mbt_inspector_webots_smoketest > build/macos-webots-consumer/otool.txt
-          if grep -A2 "LC_RPATH" build/macos-webots-consumer/otool.txt | grep -q "Contents/lib/controller$"; then
-            echo "invalid LC_RPATH points at Contents/lib/controller instead of Webots root"
+          rpaths="build/macos-webots-consumer/rpaths.txt"
+          otool -l ./build/macos-webots-consumer/mbt_inspector_webots_smoketest | awk '
+            $1 == "cmd" { rpath = ($2 == "LC_RPATH") }
+            rpath && $1 == "path" {
+              sub(/^[[:space:]]*path /, "")
+              sub(/ \(offset [0-9]+\)$/, "")
+              print
+            }
+          ' > "$rpaths"
+          if ! grep -Fqx "$WEBOTS_HOME" "$rpaths"; then
+            echo "missing Webots app root in consumer LC_RPATH entries:"
+            cat "$rpaths"
             exit 1
           fi
           WEBOTS_HOME="${WEBOTS_HOME}" ./build/macos-webots-consumer/mbt_inspector_webots_smoketest
