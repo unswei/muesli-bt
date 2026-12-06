@@ -31,7 +31,7 @@ Coverage includes:
 
 ## deterministic Nav2 inspection
 
-The portable test reassigns a robot after admitting its first viewpoint. It checks the goal receiver, the station marker and pose used for inspection, and the sequence of frames delivered to mapping. With ROS 2 enabled, the transport test uses the Nav2 fake action server to observe the goal that crossed the ROS boundary. The [inspection roadmap](project/nav2-inspection-roadmap.md#running-the-first-redirect-test) includes the commands and expected outcomes.
+The portable test reassigns the robot before dispatch and while a goal is outstanding. It checks the goal receiver, the camera evidence for inspection and the frames delivered to mapping. On ROS 2 Humble the capability test exercises a pre-send redirect. A second test uses a native action client and holds the first goal’s terminal result after a cancellation request. The roadmap gives the commands and expected goal sequences. [Portable check](project/nav2-inspection-roadmap.md#running-the-first-redirect-test) · [ROS fake-server checks](project/nav2-inspection-roadmap.md#running-the-native-and-adapter-tests-on-humble)
 
 ## deterministic humanoid VLA scenarios
 

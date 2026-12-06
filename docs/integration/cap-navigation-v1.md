@@ -111,7 +111,9 @@ The optional Nav2 adapter maps feedback into `progress` fields:
 
 The built-in adapter is a mock. It proves the user-facing contract, event shape, and replay hashes. It does not prove Nav2, a physical robot, or a live ROS action server.
 
-The optional Nav2 adapter proves the ROS2 action-client boundary against a fake action server. Real-stack evidence uses the separate wheeled flagship capture path and still does not imply physical robot evidence.
+On the experimental Nav2 adapter, `cancel` can return `:cancelled` as soon as the cancellation service replies, including when the service refuses the request. Poll `status` with the job ID to obtain the action's terminal outcome before dispatching conflicting motion. If goal acknowledgement times out, the current adapter drops the local job ID, so the caller cannot use it to reconcile a late acceptance. The native reference tests exercise the intended hand-off. [Inspection roadmap](../project/nav2-inspection-roadmap.md#running-the-native-and-adapter-tests-on-humble)
+
+The optional adapter has fake-server evidence. The [live-stack capture](../evidence/wheeled-flagship-nav2-real-stack.md) remains pending.
 
 Core-only builds keep using the deterministic mock adapter and do not require ROS2, Nav2, or `nav2_msgs`.
 

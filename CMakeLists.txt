@@ -750,6 +750,16 @@ if (TARGET muesli_bt_integration_ros2)
   add_test(NAME muesli_bt_nav2_inspection_redirect_ros2_tests COMMAND muesli_bt_nav2_inspection_redirect_ros2_tests)
   set_tests_properties(muesli_bt_nav2_inspection_redirect_ros2_tests PROPERTIES TIMEOUT 30)
 
+  add_executable(muesli_bt_nav2_inspection_native_ros2_tests tests/test_nav2_inspection_native_ros2.cpp)
+  target_link_libraries(
+    muesli_bt_nav2_inspection_native_ros2_tests
+    PRIVATE rclcpp::rclcpp rclcpp_action::rclcpp_action nav2_msgs::nav2_msgs__rosidl_generator_cpp
+            nav2_msgs::nav2_msgs__rosidl_typesupport_cpp
+  )
+  target_include_directories(muesli_bt_nav2_inspection_native_ros2_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  add_test(NAME muesli_bt_nav2_inspection_native_ros2_tests COMMAND muesli_bt_nav2_inspection_native_ros2_tests)
+  set_tests_properties(muesli_bt_nav2_inspection_native_ros2_tests PROPERTIES TIMEOUT 45)
+
   add_executable(
     wheeled_flagship_nav2_real_stack_evidence
     tools/wheeled_flagship_nav2_real_stack_evidence_main.cpp

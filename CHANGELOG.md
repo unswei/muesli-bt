@@ -5,6 +5,10 @@ muesli-bt
 ## [Unreleased]
 
 ### Added
+- A native ROS 2 Humble reference tests Nav2 inspection redirects before
+  submission, during acknowledgement and during execution. It tracks the old
+  goal through cancellation and its terminal result before dispatching the
+  new goal. The portable fixture checks camera confirmation and recorder progress.
 - The standalone release packages include `bin/muslisp` and an editable
   `drive-or-hold.lisp` exercise. The release build checks both commands from
   a freshly extracted archive before publishing its checksum.
@@ -85,6 +89,10 @@ muesli-bt
   and walking-target dispatch payloads. The schema and contract version remain
   unchanged.
 - Extended the canonical event schema and event-log docs with generated-fragment, subtree-install, and subtree-rollback lifecycle event names for the experimental generated-subtree evidence path.
+
+### Fixed
+- The timeout-only comparison now retains a finished worker until its queued
+  completion or cancellation claims the result.
 
 ## [0.8.0] - 2026-05-10
 

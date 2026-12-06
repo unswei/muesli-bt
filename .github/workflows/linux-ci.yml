@@ -297,15 +297,35 @@ jobs:
         run: |
           source /opt/ros/humble/setup.bash
           cmake --build build/ros2-linux-humble --target muslisp_tests muesli_bt_conformance_tests \
-            muesli_bt_nav2_inspection_redirect_ros2_tests --parallel
+            muesli_bt_nav2_inspection_redirect_ros2_tests muesli_bt_nav2_inspection_native_ros2_tests \
+            nav2_capability_evidence --parallel
 
       - name: Run env and conformance contract tests
         run: |
           source /opt/ros/humble/setup.bash
           ctest --test-dir build/ros2-linux-humble -R muslisp_tests --output-on-failure
           ctest --test-dir build/ros2-linux-humble -R muesli_bt_conformance_tests --output-on-failure
-          ctest --test-dir build/ros2-linux-humble -R '^muesli_bt_nav2_inspection_redirect_ros2_tests$' \
+
+      - name: Run Nav2 inspection tests
+        id: inspection
+        run: |
+          source /opt/ros/humble/setup.bash
+          ctest --test-dir build/ros2-linux-humble -R '^muesli_bt_nav2_inspection_(redirect|native)_ros2_tests$' \
             --no-tests=error --output-on-failure
+
+      - name: Save failed inspection test output
+        if: failure() && steps.inspection.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: nav2-inspection-ctest
+          path: build/ros2-linux-humble/Testing/Temporary/LastTest.log
+          if-no-files-found: error
+
+      - name: Verify the six published Nav2 fake-server scenarios
+        run: |
+          python3 -m pip install 'jsonschema>=4.18,<5'
+          source /opt/ros/humble/setup.bash
+          python3 tools/run_nav2_capability_evidence.py --helper build/ros2-linux-humble/nav2_capability_evidence --check
 
   conformance-l1-sim:
     name: conformance-l1-sim

@@ -5,11 +5,14 @@
 #include <limits>
 #include <optional>
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
 
 namespace {
 
 using namespace nav2_inspection;
+
+static_assert(!std::is_copy_constructible_v<mission> && !std::is_move_constructible_v<mission>);
 
 constexpr viewpoint view_a{1.0, 0.0};
 constexpr viewpoint view_b{4.0, 2.0};
@@ -65,10 +68,10 @@ void redirect_after_admission() {
     require(executive.dispatch(b, server), "fresh B could not be dispatched");
     require(received_only(server.received, b, view_b), "receiver should see exactly the B goal");
 
-    executive.arrived(a);
+    require(!executive.settle(a, goal_outcome::succeeded), "result for unsent A settled B");
     executive.observe({13, station::b, view_b}, mapping);
     require(!executive.inspection(), "arrival for A completed B's inspection");
-    executive.arrived(b);
+    require(executive.settle(b, goal_outcome::succeeded), "B result was lost");
     require(!executive.inspection(), "navigation success alone completed the inspection");
     executive.observe({13, station::b, view_b}, mapping);
     require(!executive.inspection(), "replayed pre-arrival frame completed inspection");
@@ -97,7 +100,7 @@ void nominal_inspection() {
     require(executive.dispatch(a, server), "unrelated observation invalidated A");
     require(!executive.dispatch(a, server), "duplicate send reused the same admission");
     require(received_only(server.received, a, view_a), "nominal goal did not reach receiver");
-    executive.arrived(a);
+    require(executive.settle(a, goal_outcome::succeeded), "current A result was lost");
     executive.observe({2, std::nullopt, view_a}, mapping);
     require(!executive.inspection(), "arrival with no marker completed inspection");
     executive.observe({3, station::a, {view_a.x + 0.25, view_a.y}}, mapping);
@@ -120,6 +123,48 @@ void invalid_proposal_does_not_consume_assignment() {
     require(executive.admit(a, view_a), "invalid viewpoint blocked a subsequent valid proposal");
     require(executive.dispatch(a, server), "corrected viewpoint did not dispatch");
     require(received_only(server.received, a, view_a), "receiver saw a goal other than the corrected viewpoint");
+}
+
+void redirect_with_outstanding_goal(goal_outcome outcome) {
+    mission executive;
+    goal_receiver server;
+    mapping_recorder mapping;
+    const auto a = executive.assign(station::a);
+    require(executive.admit(a, view_a) && executive.dispatch(a, server), "A did not reach the server");
+    const auto b = executive.assign(station::b);
+    require(executive.admit(b, view_b), "outstanding motion prevented B from preparing a viewpoint");
+    require(!executive.settle(b, goal_outcome::succeeded), "an unrelated result released A");
+    require(!executive.dispatch(b, server), "B overlapped unresolved A");
+    executive.observe({1, station::b, view_b}, mapping);
+    require(received_only(server.received, a, view_a), "server received a conflicting goal");
+
+    require(executive.settle(a, outcome), "superseded A lost its pending result");
+    executive.observe({2, station::b, view_b}, mapping);
+    require(!executive.inspection(), "reconciling A completed B's inspection");
+    require(executive.dispatch(b, server), "B did not resume after A was resolved");
+    require(!executive.settle(a, outcome), "duplicate A result settled B");
+    executive.observe({3, station::b, view_b}, mapping);
+    require(!executive.inspection(), "pre-arrival B frame completed the inspection");
+    require(executive.settle(b, goal_outcome::succeeded), "B result was lost after duplicate A result");
+    executive.observe({4, station::b, view_b}, mapping);
+    require(executive.inspection() && executive.inspection()->owner == b && executive.inspection()->sequence == 4,
+            "B did not complete on its own arrival and frame");
+    require(server.received.size() == 2 && server.received.back().owner == b &&
+                server.received.back().pose.x == view_b.x && server.received.back().pose.y == view_b.y,
+            "server did not receive A followed by B exactly once");
+    require(mapping.sequences == std::vector<std::uint64_t>{1, 2, 3, 4}, "mapping stalled during hand-off");
+}
+
+void unsuccessful_goal_cannot_certify_inspection(goal_outcome outcome) {
+    mission executive;
+    goal_receiver server;
+    mapping_recorder mapping;
+    const auto a = executive.assign(station::a);
+    require(executive.admit(a, view_a) && executive.dispatch(a, server), "expected an A submission");
+    require(executive.settle(a, outcome), "did not reconcile the unsuccessful submission");
+    require(!executive.settle(a, goal_outcome::succeeded), "a duplicate result changed the outcome");
+    executive.observe({1, station::a, view_a}, mapping);
+    require(!executive.inspection() && !executive.dispatch(a, server), "unsuccessful motion certified or retried A");
 }
 
 void returning_to_a_uses_a_fresh_assignment() {
@@ -145,6 +190,11 @@ int main() {
         redirect_after_admission();
         returning_to_a_uses_a_fresh_assignment();
         invalid_proposal_does_not_consume_assignment();
+        redirect_with_outstanding_goal(goal_outcome::succeeded);
+        for (const auto outcome : {goal_outcome::cancelled, goal_outcome::aborted, goal_outcome::rejected}) {
+            redirect_with_outstanding_goal(outcome);
+            unsuccessful_goal_cannot_certify_inspection(outcome);
+        }
     } catch (const std::exception& error) {
         std::cerr << "Inspection mission test failed: " << error.what() << '\n';
         return 1;

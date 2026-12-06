@@ -4,7 +4,7 @@
 
 The first deployment towards v1.0 is a wheeled robot that can be redirected during a model-assisted inspection. The release decision is whether muesli makes this behaviour easier to integrate, extend or diagnose than a well-written native ROS 2 application with the same obligations. Either implementation should be able to pass every correctness test.
 
-This is a proposed work sequence. The existing Nav2 client has fake-server evidence. The checked-in live-stack manifest still records a pending capture. The native authority experiments already show that a full BehaviorTree.CPP implementation can enforce the same predicates as muesli. Those results motivate a comparison of engineering costs on a real integration. [Nav2 evidence status](../evidence/wheeled-flagship-nav2-real-stack.md) · [Existing native comparison](../examples/invocation-authority-btcpp-comparison.md)
+The portable inspection fixture and two ROS 2 fake-server paths are implemented. One submits a viewpoint through the experimental Lisp capability adapter. The other drives the inspection through a native C++ action client and checks hand-off after Nav2 accepts the original goal. The checked-in live-stack manifest still records a pending capture. The native authority experiments already show that a full BehaviorTree.CPP implementation can enforce the same predicates as muesli. Those results motivate a comparison of engineering costs on a real integration. [Nav2 evidence status](../evidence/wheeled-flagship-nav2-real-stack.md) · [Existing native comparison](../examples/invocation-authority-btcpp-comparison.md)
 
 ## when to use it
 
@@ -28,7 +28,7 @@ Start with three implementations of the same mission. All three use the same dow
 | B. Native ROS 2 with the muesli adapter | Keep A's executive. Replace its hand-written authority and goal-lifecycle handling with a small reusable adapter. It must work without starting the Lisp runtime. | A versus B estimates what the portable adapter buys, including the effort to integrate it. |
 | C. muesli-bt | Express the same mission as a Lisp behaviour tree. Use B's adapter for Nav2 and the same host checks. Use canonical events and the existing inspection tools. | B versus C estimates the added value and cost of the runtime, authoring surface and tooling together. |
 
-B is a proposed deliverable. An initial A/C comparison can reveal failures and measure the whole package. Keep claims about the adapter or language open until the corresponding comparison exists. A deadline-only implementation is useful as a test-harness control.
+A now has a runnable native reference for the redirect cases below. B and the full Lisp mission in C remain to be implemented. The existing adapter transport test exercises a Lisp capability call from a C++ mission fixture. An initial A/C comparison will require equivalent complete missions. Keep claims about the adapter or language open until the corresponding comparison exists. A deadline-only implementation is useful as a test-harness control.
 
 Give both teams the same written requirements, model responses, visibility of relevant context and access to server instrumentation. Share the simulator, goal schema, fixtures, disturbances and independent scorer. Implement A's enforcement independently. Allow both teams to fix development-case defects before freezing revisions. Record implementation and review time from the start, including adapter development and the cost of instrumenting native ROS. Freeze a held-out set before the scored evaluation.
 
@@ -70,17 +70,41 @@ cmake --build --preset dev --target muesli_bt_nav2_inspection_tests
 ctest --test-dir build/dev -R '^muesli_bt_nav2_inspection$' --output-on-failure --no-tests=error
 ```
 
-On ROS 2 Humble with the ROS integration enabled, build and run the action-transport test in the configured build directory.
+### running the native and adapter tests on Humble
+
+From a source checkout on Ubuntu 22.04 with ROS 2 Humble, `nav2_msgs`, the ROS bag development packages and Ninja installed, configure the ROS build once. Both tests start their own fake action server. The starter archive is for the first-tree exercise.
 
 ```bash
 source /opt/ros/humble/setup.bash
-cmake --build build/linux-ros2 --target muesli_bt_nav2_inspection_redirect_ros2_tests
-ctest --test-dir build/linux-ros2 -R '^muesli_bt_nav2_inspection_redirect_ros2_tests$' --output-on-failure --no-tests=error
+cmake -S . -B build/linux-ros2 -G Ninja \
+  -DMUESLI_BT_BUILD_INTEGRATION_ROS2=ON \
+  -DMUESLI_BT_BUILD_INTEGRATION_PYBULLET=OFF \
+  -DMUESLI_BT_BUILD_INTEGRATION_WEBOTS=OFF
+cmake --build build/linux-ros2 --target \
+  muesli_bt_nav2_inspection_redirect_ros2_tests \
+  muesli_bt_nav2_inspection_native_ros2_tests
+ctest --test-dir build/linux-ros2 -R '^muesli_bt_nav2_inspection_(redirect|native)_ros2_tests$' \
+  --output-on-failure --no-tests=error
 ```
 
-The ROS test connects the C++ mission fixture to a fake `NavigateToPose` action server through the existing `cap.navigation.v1` adapter. This establishes the shared test case. Implementation A will use its own native action client for the comparative study. The server counts incoming goals and records the received pose. Its success result and the independently scripted B camera observation establish distinct milestones. Mapping progress here means frame delivery to an independent recorder. Live navigation, localisation, image recognition and mapping performance require the later deployment.
+| Case | What the receiver and camera should see |
+| --- | --- |
+| Redirect after admission, before the send | Both the capability adapter test and native client test send only B. B needs its own successful navigation result and a fresh frame showing B. |
+| Redirect while the server holds A’s acknowledgement | The native client keeps A’s assignment identity before it learns the ROS goal UUID. Mapping advances and B stays held. After late acceptance, the client cancels A by its handle and waits for the terminal result before sending B. |
+| Redirect after the server accepts A, cancellation granted | The native client requests cancellation of A. While A's result is held, B can prepare its viewpoint and the recorder continues. The server receives B only after A returns cancelled. |
+| Redirect after the server accepts A, cancellation refused | A remains the outstanding motion and can finish successfully. Its success belongs to A. The client can then send B, and only B's arrival and camera frame can complete the inspection. |
 
-Delayed acknowledgement and cancellation reconciliation are subsequent milestone 2 work. Entry points in the repository are `tests/ros2_nav2_test_harness.hpp`, `integrations/ros2/nav2_capability.cpp`, and `examples/nav2_real_stack/`. Use the [real-stack capture instructions](../evidence/wheeled-flagship-nav2-real-stack.md) for the existing smoke path. Keep the inspection campaign's manifest distinct so a smoke capture cannot be mistaken for a comparative result.
+On a Humble CI failure, download the `nav2-inspection-ctest` artefact. The same CTest output is available locally in `build/linux-ros2/Testing/Temporary/LastTest.log`. A server-history mismatch prints the expected and observed events with their goal UUIDs.
+
+The native reference uses ROS action goal identities and records the cancellation reply separately from the terminal result. The portable mission can reconcile a superseded submission while retaining the latest assignment's admitted viewpoint. The camera and recorder are scripted. These tests provide a reference for observable behaviour. Developer effort, live navigation and mapping quality still require separate measurements. [Native client source](https://github.com/unswei/muesli-bt/blob/main/examples/nav2_real_stack/native_inspection_client.hpp) · [Executable scenarios](https://github.com/unswei/muesli-bt/blob/main/tests/test_nav2_inspection_native_ros2.cpp)
+
+### next implementation gate
+
+Bring the experimental capability adapter through the same late-acknowledgement and accepted-goal cases. Preserve a queryable operation identity across an acknowledgement timeout, cover late and missing acknowledgement, and specify a bounded escalation when ownership remains unknown. Then run a complete Lisp mission against the same server observations. The current adapter's `cancel` reply can precede the terminal result. [Navigation capability](../integration/cap-navigation-v1.md) · [ROS action goal states](https://design.ros2.org/articles/actions.html#goal-states)
+
+A regression test now forces a worker in the timeout-only comparator to finish between queue draining and worker cleanup. Its queued completion must still acquire the terminal claim on the next poll. This addresses a concrete failure mode in the earlier comparator triage. The engineering-cost comparison remains open. [Controlled comparison](../examples/invocation-authority-controlled-campaign.md)
+
+The live-stack success/cancel smoke helper has its own [capture instructions](../evidence/wheeled-flagship-nav2-real-stack.md). Keep its capture and the comparative inspection campaign in separate evidence bundles.
 
 ## measurement and release decisions
 

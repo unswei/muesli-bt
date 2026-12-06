@@ -7,6 +7,7 @@
 namespace nav2_inspection {
 
 enum class station { a, b };
+enum class goal_outcome { succeeded, cancelled, aborted, rejected };
 
 struct assignment {
     station target;
@@ -32,9 +33,13 @@ struct inspection_record {
 };
 
 // Native inspection fixture. One mission owner serialises redirects, proposals,
-// dispatch and observations. The transport calls arrived only on goal success.
+// dispatch, goal results and camera observations.
 class mission {
 public:
+    mission() = default;
+    mission(const mission&) = delete;
+    mission& operator=(const mission&) = delete;
+
     assignment assign(station target) {
         owner_ = assignment{target, ++revision_};
         phase_ = phase::awaiting_viewpoint;
@@ -56,18 +61,26 @@ public:
     // a send, including when the transport fails to return an acknowledgement.
     template<class Send>
     bool dispatch(assignment owner, Send&& send) {
-        if (owner_ != owner || phase_ != phase::admitted) {
+        if (owner_ != owner || phase_ != phase::admitted || outstanding_) {
             return false;
         }
+        outstanding_ = owner;
         phase_ = phase::sent;
         send(owner, viewpoint_);
         return true;
     }
 
-    void arrived(assignment owner) {
-        if (owner_ == owner && phase_ == phase::sent) {
-            phase_ = phase::at_viewpoint;
+    // Settle only on goal rejection or an identified terminal action result.
+    // A local timeout or a reply to a cancellation request leaves ownership intact.
+    bool settle(assignment owner, goal_outcome outcome) {
+        if (outstanding_ != owner) {
+            return false;
         }
+        outstanding_.reset();
+        if (owner_ == owner) {
+            phase_ = outcome == goal_outcome::succeeded ? phase::at_viewpoint : phase::unsuccessful;
+        }
+        return true;
     }
 
     template<class Map>
@@ -92,10 +105,11 @@ public:
     }
 
 private:
-    enum class phase { awaiting_viewpoint, admitted, sent, at_viewpoint, inspected };
+    enum class phase { awaiting_viewpoint, admitted, sent, at_viewpoint, inspected, unsuccessful };
     static constexpr double inspection_tolerance_m = 0.25;
     std::uint64_t revision_ = 0;
     std::optional<assignment> owner_;
+    std::optional<assignment> outstanding_;
     phase phase_ = phase::awaiting_viewpoint;
     viewpoint viewpoint_{};
     std::optional<std::uint64_t> latest_frame_;

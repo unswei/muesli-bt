@@ -7462,7 +7462,8 @@ void test_env_generic_ros2_backend_contract() {
           "ros2 env.run-loop episodes mismatch");
     check(harness.wait_for_command_count(3, std::chrono::milliseconds(250)),
           "ros2 env.run-loop should publish actions through cmd_vel");
-    value ros2_events = eval_text("(events.dump 8)", env);
+    // The test starts with an empty ring. GC events can follow run_end before this check.
+    value ros2_events = eval_text("(events.dump)", env);
     check(is_proper_list(ros2_events), "events.dump should return list after ros2 run-loop");
     const auto ros2_event_rows = vector_from_list(ros2_events);
     bool saw_run_start = false;

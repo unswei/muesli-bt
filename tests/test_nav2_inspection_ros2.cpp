@@ -95,7 +95,7 @@ void test_redirect_before_send() {
         std::this_thread::sleep_for(10ms);
     } while (std::chrono::steady_clock::now() < deadline);
     require(status == ":ok", "the production adapter did not observe a successful Nav2 terminal result");
-    executive.arrived(b);
+    require(executive.settle(b, goal_outcome::succeeded), "B action result did not settle the submitted goal");
     require(!executive.inspection(), "navigation success alone completed the inspection");
     // Synthetic camera observation for this transport test, independent of the action result.
     executive.observe({13, station::b, {4.05, 2.0}}, map_frame);
