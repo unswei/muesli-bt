@@ -298,6 +298,7 @@ jobs:
           source /opt/ros/humble/setup.bash
           cmake --build build/ros2-linux-humble --target muslisp_tests muesli_bt_conformance_tests \
             muesli_bt_nav2_inspection_redirect_ros2_tests muesli_bt_nav2_inspection_native_ros2_tests \
+            muesli_bt_nav2_inspection_lisp_ros2_tests muslisp_ros2 \
             nav2_capability_evidence --parallel
 
       - name: Run env and conformance contract tests
@@ -310,7 +311,7 @@ jobs:
         id: inspection
         run: |
           source /opt/ros/humble/setup.bash
-          ctest --test-dir build/ros2-linux-humble -R '^muesli_bt_nav2_inspection_(redirect|native)_ros2_tests$' \
+          ctest --test-dir build/ros2-linux-humble -R '^muesli_bt_nav2_inspection_((redirect|native|lisp)_ros2_tests|lisp_cli)$' \
             --no-tests=error --output-on-failure
 
       - name: Save failed inspection test output

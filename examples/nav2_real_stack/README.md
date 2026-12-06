@@ -1,4 +1,8 @@
-# nav2 real-stack evidence scenario
+# nav2 inspection and real-stack evidence
+
+The [inspection behaviour tree](inspection.lisp) handles an operator redirect from station A to B. To run the six Humble fake-server cases, inspect the 500 ms operator notice or try a first mission tick, follow the [Lisp inspection guide](../../docs/examples/nav2-lisp-inspection.md).
+
+## real-stack evidence scenario
 
 This directory contains the reviewed defaults for capturing real Nav2 stack evidence for the experimental `wheeled-goal-flagship-nav-capability` variant.
 

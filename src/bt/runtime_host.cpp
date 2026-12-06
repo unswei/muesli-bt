@@ -1064,13 +1064,17 @@ services runtime_host::make_services(instance& inst) noexcept {
 }
 
 status runtime_host::tick_instance(std::int64_t handle) {
+    return tick_instance(handle, registry_);
+}
+
+status runtime_host::tick_instance(std::int64_t handle, registry& tick_callbacks) {
     instance* inst = find_instance(handle);
     if (!inst) {
         throw std::invalid_argument("tick_instance: unknown instance handle");
     }
 
     services svc = make_services(*inst);
-    return tick(*inst, registry_, svc);
+    return tick(*inst, tick_callbacks, svc);
 }
 
 void runtime_host::reset_instance(std::int64_t handle) {

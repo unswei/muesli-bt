@@ -6,6 +6,8 @@
 
 #include <rclcpp/rclcpp.hpp>
 
+#include "examples/nav2_real_stack/inspection_host.hpp"
+#include "muslisp/cap_api.hpp"
 #include "muslisp/error.hpp"
 #include "muslisp/env_api.hpp"
 #include "muslisp/eval.hpp"
@@ -99,13 +101,14 @@ int run_repl(muslisp::env_ptr env) {
 }
 
 void cleanup_runtime() noexcept {
-    if (rclcpp::ok()) {
-        rclcpp::shutdown();
-    }
     try {
+        muslisp::cap_api_reset();
         muslisp::env_api_reset();
     } catch (const std::exception&) {
         // best effort during process shutdown
+    }
+    if (rclcpp::ok()) {
+        rclcpp::shutdown();
     }
 }
 
@@ -116,6 +119,9 @@ int main(int argc, char** argv) {
         muslisp::runtime_config config;
         config.register_extension(muslisp::integrations::ros2::make_extension());
         muslisp::env_ptr env = muslisp::create_global_env(std::move(config));
+        nav2_inspection::install_inspection_host(env, std::cerr, [env](muslisp::value frame) {
+            muslisp::define(env, "inspection.last-mapped-frame", frame);
+        });
         int rc = 0;
         if (argc > 1) {
             rc = run_script(argv[1], env);

@@ -5958,6 +5958,20 @@ void test_event_log_listener_queue_is_bounded_and_reports_drops() {
           "listener drop accounting should be explicitly resettable");
 }
 
+void test_runtime_host_tick_callbacks() {
+    using namespace muslisp;
+    reset_bt_runtime_host();
+    const auto env = create_global_env();
+    const auto handle = bt_handle(eval_text("(bt.new-instance (bt.compile '(act always-success)))", env));
+    bt::registry callbacks;
+    callbacks.register_action("always-success", [](bt::tick_context&, bt::node_id, bt::node_memory&,
+                                                  std::span<const value>) { return bt::status::failure; });
+
+    auto& host = bt::default_runtime_host();
+    check(host.tick_instance(handle, callbacks) == bt::status::failure, "this tick should use the supplied action");
+    check(host.tick_instance(handle) == bt::status::success, "the next ordinary tick should use its original action");
+}
+
 void test_runtime_host_deterministic_test_mode() {
     bt::runtime_host host;
     host.enable_deterministic_test_mode(4242, "deterministic-host", 1735689601000, 7);
@@ -8006,6 +8020,7 @@ int main() {
         {"event log listener does not block concurrent emitters", test_event_log_listener_does_not_block_concurrent_emitters},
         {"event log clear listener waits and discards queued callbacks", test_event_log_clear_listener_waits_and_discards_queued_callbacks},
         {"event log listener queue is bounded and reports drops", test_event_log_listener_queue_is_bounded_and_reports_drops},
+        {"runtime host tick callbacks", test_runtime_host_tick_callbacks},
         {"runtime host deterministic test mode", test_runtime_host_deterministic_test_mode},
         {"pybullet backend absent in core env", test_pybullet_backend_absent_in_core_env},
         {"ros2 backend absent in core env", test_ros2_backend_absent_in_core_env},

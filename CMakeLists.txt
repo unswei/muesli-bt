@@ -328,8 +328,11 @@ if (UNIX)
 endif ()
 
 if (TARGET muesli_bt_integration_ros2)
+  add_library(muesli_bt_nav2_inspection_host STATIC examples/nav2_real_stack/inspection_host.cpp)
+  target_include_directories(muesli_bt_nav2_inspection_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+  target_link_libraries(muesli_bt_nav2_inspection_host PUBLIC muesli_bt_core)
   add_executable(muslisp_ros2 tools/muslisp_ros2_main.cpp)
-  target_link_libraries(muslisp_ros2 PRIVATE muesli_bt_integration_ros2)
+  target_link_libraries(muslisp_ros2 PRIVATE muesli_bt_integration_ros2 muesli_bt_nav2_inspection_host)
 endif ()
 
 set(MUESLI_BT_INSTALL_CMAKEDIR "${CMAKE_INSTALL_LIBDIR}/cmake/muesli_bt")
@@ -749,6 +752,18 @@ if (TARGET muesli_bt_integration_ros2)
   target_include_directories(muesli_bt_nav2_inspection_redirect_ros2_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   add_test(NAME muesli_bt_nav2_inspection_redirect_ros2_tests COMMAND muesli_bt_nav2_inspection_redirect_ros2_tests)
   set_tests_properties(muesli_bt_nav2_inspection_redirect_ros2_tests PROPERTIES TIMEOUT 30)
+
+  add_executable(muesli_bt_nav2_inspection_lisp_ros2_tests tests/test_nav2_inspection_lisp_ros2.cpp)
+  target_link_libraries(muesli_bt_nav2_inspection_lisp_ros2_tests
+                        PRIVATE muesli_bt_integration_ros2 muesli_bt_nav2_inspection_host)
+  target_compile_definitions(muesli_bt_nav2_inspection_lisp_ros2_tests
+    PRIVATE MUESLI_BT_NAV2_INSPECTION_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/examples/nav2_real_stack/inspection.lisp")
+  add_test(NAME muesli_bt_nav2_inspection_lisp_ros2_tests COMMAND muesli_bt_nav2_inspection_lisp_ros2_tests)
+  set_tests_properties(muesli_bt_nav2_inspection_lisp_ros2_tests PROPERTIES TIMEOUT 45)
+  add_test(NAME muesli_bt_nav2_inspection_lisp_cli
+           COMMAND muslisp_ros2 examples/nav2_real_stack/inspection_first_tick.lisp)
+  set_tests_properties(muesli_bt_nav2_inspection_lisp_cli PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" PASS_REGULAR_EXPRESSION "\\(running admitted 17 17\\)" TIMEOUT 15)
 
   add_executable(muesli_bt_nav2_inspection_native_ros2_tests tests/test_nav2_inspection_native_ros2.cpp)
   target_link_libraries(

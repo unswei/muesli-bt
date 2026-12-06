@@ -108,7 +108,7 @@ python3 tools/run_nav2_capability_evidence.py \
 
 ## inspection regression tests
 
-The separate inspection CTests each run six redirects. Four let B complete its inspection. Two hold A’s acknowledgement or terminal result throughout the observation window. Both clients must report the missing response at the fixed deadline, keep B off the server and deliver every scripted frame to the recorder. [Run both inspection tests and capture the escalation events](../project/nav2-inspection-roadmap.md#running-the-native-and-adapter-tests-on-humble)
+The separate inspection CTests each run six redirects. Four let B complete its inspection. Two hold A’s acknowledgement or terminal result throughout the observation window. The native client, adapter fixture and full Lisp behaviour tree must report the missing response at the fixed deadline, keep B off the server and deliver every scripted frame to the recorder. [Run the inspection suites and capture the escalation events](../project/nav2-inspection-roadmap.md#running-the-native-and-adapter-tests-on-humble)
 
 ## gotchas
 

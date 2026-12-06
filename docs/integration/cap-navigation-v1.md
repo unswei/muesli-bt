@@ -135,6 +135,7 @@ Core-only builds keep using the deterministic mock adapter and do not require RO
 ## see also
 
 - [host capability bundles](host-capability-bundles.md)
+- [Nav2 inspection in Lisp](../examples/nav2-lisp-inspection.md)
 - [Nav2 capability fake-server evidence](../evidence/nav2-capability-fake-server.md)
 - [wheeled flagship navigation-capability evidence](../evidence/wheeled-flagship-nav-capability.md)
 - [wheeled flagship Nav2 real-stack evidence](../evidence/wheeled-flagship-nav2-real-stack.md)

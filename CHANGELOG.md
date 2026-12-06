@@ -5,6 +5,9 @@ muesli-bt
 ## [Unreleased]
 
 ### Added
+- A complete Lisp Nav2 inspection tree runs all six native redirect cases on Humble.
+  At a blocked hand-off, it displays the missing reply and job ID at 500 ms,
+  retains A’s motion ownership and continues delivering frames to the recorder.
 - The Nav2 inspection mission escalates an unresolved hand-off once at
   500 ms from redirect. Native and adapter fake-server tests withhold A's goal
   acknowledgement or terminal result, check that B stays blocked and verify

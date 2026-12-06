@@ -178,6 +178,7 @@ nav:
       - Minimal Real BT: examples/minimal-real-bt.md
       - Memoryful Sequence Demo: examples/memoryful-sequence-demo.md
       - Reactive Guard Demo: examples/reactive-guard-demo.md
+      - Nav2 Inspection in Lisp: examples/nav2-lisp-inspection.md
       - Lisp Basics: examples/lisp-basics.md
       - A* Search: examples/a-star-search.md
       - Dijkstra (PQ): examples/dijkstra-pq.md

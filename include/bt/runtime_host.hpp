@@ -29,6 +29,7 @@ public:
     const instance* find_instance(std::int64_t handle) const;
 
     status tick_instance(std::int64_t handle);
+    status tick_instance(std::int64_t handle, registry& tick_callbacks);
     void reset_instance(std::int64_t handle);
 
     registry& callbacks() noexcept;
