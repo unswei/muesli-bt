@@ -5,6 +5,10 @@ muesli-bt
 ## [Unreleased]
 
 ### Added
+- The Nav2 inspection mission escalates an unresolved hand-off once at
+  500 ms from redirect. Native and adapter fake-server tests withhold A's goal
+  acknowledgement or terminal result, check that B stays blocked and verify
+  mapping through expiry. The adapter test can write a canonical event trace.
 - The experimental Nav2 adapter retains the job ID after an acknowledgement
   timeout. Callers can query A, queue cancellation before acceptance and see
   whether Nav2 granted or refused it. The adapter blocks a second goal on the

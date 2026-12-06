@@ -1,6 +1,7 @@
 #include <chrono>
 #include <cstdint>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -38,12 +39,12 @@ struct fixture {
     }
 
     template<class Predicate>
-    void until(Predicate done, const char* message) {
+    void until(Predicate done, const char* message, std::optional<mission::clock::time_point> mission_time = {}) {
         const auto deadline = std::chrono::steady_clock::now() + 5s;
         while (!done()) {
             require(std::chrono::steady_clock::now() < deadline, message);
             executor.spin_some();
-            native.poll();
+            native.poll(mission_time.value_or(mission::clock::now()));
             std::this_thread::yield();
         }
     }
@@ -142,6 +143,63 @@ void redirect_during_navigation(const std::string& name, server::mode mode) {
                                {event::goal, *goal_b->uuid}, {event::succeeded, *goal_b->uuid}});
 }
 
+void unresolved_redirect(const std::string& name, server::mode mode) {
+    fixture f(name, mode);
+    const bool missing_ack = mode == server::mode::wait_for_goal_and_result_release;
+    const auto start = mission::clock::time_point{};
+    const auto a = f.native.assign(station::a, start);
+    require(f.native.admit(a, view_a), "A proposal rejected");
+    const auto goal_a = f.native.dispatch(a);
+    require(goal_a && goal_a->owner == a, "A submission lost its local identity");
+    f.until([&] { return f.receiver.goal_count() == 1; }, "server did not receive A", start);
+    const auto uuid_a = f.receiver.observations().front().uuid;
+    const auto pose_a = f.receiver.last_goal().pose;
+    require(pose_a.header.frame_id == "map" && pose_a.pose.position.x == view_a.x &&
+                pose_a.pose.position.y == view_a.y, "server received the wrong A goal");
+    if (!missing_ack) {
+        f.until([&] { return goal_a->uuid == uuid_a; }, "A acknowledgement missing in terminal-result case", start);
+    }
+    f.frame_at(1, station::a, view_a);
+
+    // A's age alone does not start the hand-off deadline.
+    const auto redirect_at = start + 2s;
+    const auto deadline = redirect_at + 500ms;
+    require(!f.native.poll(redirect_at), "mission escalated before the redirect");
+    const auto b = f.native.assign(station::b, redirect_at);
+    require(f.native.admit(b, view_b) && !f.native.dispatch(b), "unresolved A must hold B at dispatch");
+    std::vector<server::observation> history{{event::goal, uuid_a}};
+    if (!missing_ack) {
+        f.until([&] { return goal_a->cancel_reply != nullptr; }, "missing cancellation reply", redirect_at);
+        const auto& reply = *goal_a->cancel_reply;
+        require(reply.return_code == reply.ERROR_NONE && reply.goals_canceling.size() == 1 &&
+                    reply.goals_canceling.front().goal_id.uuid == uuid_a, "server did not grant cancellation of A");
+        history.push_back({event::cancel, uuid_a});
+    }
+    test_support::check_nav2_history(f.receiver, history);
+
+    require(!f.native.poll(deadline - 1ms) && !f.native.escalation() && !f.native.dispatch(b),
+            "B moved or the hand-off escalated before its deadline");
+    f.frame_at(2, station::b, view_b);
+    const auto raised = f.native.poll(deadline);
+    const auto reason = missing_ack ? handoff_wait::goal_acknowledgement : handoff_wait::terminal_result;
+    require(raised && raised->blocking == a && raised->requested == b && raised->reason == reason &&
+                raised->deadline == deadline && raised->observed_at == deadline,
+            "deadline did not raise the expected escalation for the A-to-B hand-off");
+    require(!f.native.dispatch(b), "escalation released B");
+    f.frame_at(3, station::b, view_b);
+
+    require(!f.native.poll(deadline) && !f.native.poll(deadline + 500ms), "repeated polls escalated twice");
+    const auto& retained = f.native.escalation();
+    require(retained == raised && !f.native.dispatch(b) && !goal_a->terminal,
+            "unresolved hand-off was lost after the deadline");
+    require(missing_ack ? (!goal_a->uuid && !goal_a->cancel_requested) : goal_a->uuid == uuid_a,
+            "unexpected A identity or cancellation while the response was withheld");
+    f.frame_at(4, station::b, view_b);
+    require(!f.native.inspection() && f.mapped == std::vector<std::uint64_t>{1, 2, 3, 4},
+            "mapping lost a frame or unresolved navigation certified B");
+    test_support::check_nav2_history(f.receiver, history);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -156,6 +214,10 @@ int main(int argc, char** argv) {
         redirect_during_navigation("refusal", server::mode::refuse_cancel_until_result_release);
         scenario = "redirect while A acknowledgement is held";
         redirect_during_navigation("late_ack", server::mode::wait_for_goal_and_result_release);
+        scenario = "A acknowledgement missing through the deadline";
+        unresolved_redirect("missing_ack", server::mode::wait_for_goal_and_result_release);
+        scenario = "A terminal result missing through the deadline";
+        unresolved_redirect("missing_result", server::mode::wait_for_result_release);
     } catch (const std::exception& e) {
         std::cerr << "Native Nav2 inspection failed (" << scenario << "): " << e.what() << '\n';
         status = 1;

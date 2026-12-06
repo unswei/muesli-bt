@@ -182,6 +182,43 @@ void returning_to_a_uses_a_fresh_assignment() {
     require(received_only(server.received, final_a, view_a), "receiver saw a goal for the wrong A assignment");
 }
 
+void handoff_deadline_follows_the_blocking_goal() {
+    using namespace std::chrono_literals;
+    constexpr mission::clock::time_point start{};
+    mission executive;
+    goal_receiver server;
+    const auto a = executive.assign(station::a, start);
+    require(executive.admit(a, view_a) && executive.dispatch(a, server), "A did not dispatch");
+    const auto redirect = start + 2s;
+    require(!executive.poll_handoff(a, redirect, handoff_wait::goal_acknowledgement),
+            "ordinary navigation started a hand-off deadline");
+    const auto b1 = executive.assign(station::b, redirect);
+    const auto deadline = redirect + 500ms;
+    const auto b2 = executive.assign(station::b, deadline - 1ms);
+    require(executive.admit(b2, view_b), "latest B viewpoint was not admitted");
+    require(!executive.poll_handoff(a, deadline - 1ms, handoff_wait::terminal_result), "escalated early");
+    require(!executive.poll_handoff(b1, deadline, handoff_wait::goal_acknowledgement),
+            "a stale observation reported escalation for the wrong job");
+    const auto event = executive.poll_handoff(a, deadline + 8ms, handoff_wait::terminal_result);
+    require(event && event->blocking == a && event->requested == b2 && event->deadline == deadline &&
+                event->observed_at == deadline + 8ms && event->reason == handoff_wait::terminal_result,
+            "late poll lost the original deadline or the latest assignment");
+    require(!executive.poll_handoff(a, deadline + 9ms, handoff_wait::terminal_result) &&
+                executive.escalation() == event, "repeated poll changed the reported escalation");
+    require(!executive.settle(b1, goal_outcome::cancelled) && !executive.dispatch(b2, server),
+            "an escalation or unrelated terminal result freed A's motion");
+    require(executive.settle(a, goal_outcome::succeeded) && executive.dispatch(b2, server),
+            "a later authoritative result did not allow dispatch of the current viewpoint");
+
+    const auto next_redirect = deadline + 50ms;
+    executive.assign(station::a, next_redirect);
+    require(!executive.escalation() && !executive.poll_handoff(b2, next_redirect, handoff_wait::terminal_result),
+            "a new hand-off inherited the previous escalation");
+    require(executive.settle(b2, goal_outcome::cancelled), "B did not resolve before its deadline");
+    require(!executive.poll_handoff(b2, next_redirect + 500ms, handoff_wait::terminal_result),
+            "a resolved goal escalated at its old deadline");
+}
+
 }  // namespace
 
 int main() {
@@ -189,6 +226,7 @@ int main() {
         nominal_inspection();
         redirect_after_admission();
         returning_to_a_uses_a_fresh_assignment();
+        handoff_deadline_follows_the_blocking_goal();
         invalid_proposal_does_not_consume_assignment();
         redirect_with_outstanding_goal(goal_outcome::succeeded);
         for (const auto outcome : {goal_outcome::cancelled, goal_outcome::aborted, goal_outcome::rejected}) {

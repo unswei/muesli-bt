@@ -101,7 +101,7 @@ Keep the `job_id` returned by `navigate-to-pose`, including when the call return
 
 Before acknowledgement, a queued cancellation reports `cancel_state=:queued`. If the adapter cannot confirm the cancellation, it reports `:unconfirmed`. The optional `transport_error` field gives the reason for an uncertain exchange. Repeating `cancel` on the same job observes the existing request. The adapter sends at most one ROS cancellation for that job.
 
-The guard covers callers sharing this adapter instance and the same resolved Nav2 action endpoint. An unobserved acknowledgement or terminal result keeps that endpoint occupied. The job record lasts for the lifetime of the adapter. A mission that needs bounded recovery must define how to escalate continued uncertainty.
+The guard covers callers sharing this adapter instance and the same resolved Nav2 action endpoint. An unobserved acknowledgement or terminal result keeps that endpoint occupied. The job record lasts for the lifetime of the adapter. The inspection example polls the same job and raises `handoff_unresolved` after 500 ms of mission time from redirect. The mission reports which reply is missing and continues recording while the adapter holds B. Other missions can choose their own escalation deadline. [Inspection tests](../project/nav2-inspection-roadmap.md#running-the-native-and-adapter-tests-on-humble)
 
 ## example
 
@@ -126,7 +126,7 @@ The guard covers callers sharing this adapter instance and the same resolved Nav
 
 The built-in adapter is a mock. It proves the user-facing contract, event shape, and replay hashes. It does not prove Nav2, a physical robot, or a live ROS action server.
 
-If Nav2 refuses to cancel A and A eventually succeeds, the success belongs to A. Inspecting B still requires B's own successful arrival and a fresh observation. The native and adapter tests check the goal ordering and camera evidence for all four redirects. [Inspection roadmap](../project/nav2-inspection-roadmap.md#running-the-native-and-adapter-tests-on-humble)
+If Nav2 refuses to cancel A and A eventually succeeds, the success belongs to A. Inspecting B still requires B's own successful arrival and a fresh observation. [Inspection roadmap](../project/nav2-inspection-roadmap.md#running-the-native-and-adapter-tests-on-humble)
 
 The optional adapter has fake-server evidence. The [live-stack capture](../evidence/wheeled-flagship-nav2-real-stack.md) remains pending.
 

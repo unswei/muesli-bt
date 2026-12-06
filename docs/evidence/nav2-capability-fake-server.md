@@ -50,7 +50,7 @@ The checked scenarios are:
 
 The report records scenario name, request operation, statuses, host reach, job id, request and response hashes, progress summary, fake-server goal and cancel counts, and the received pose summary when a fake server receives a goal.
 
-In the timeout scenario, the report follows one job from `:timeout` through `:running` to `:ok` after late acceptance. In the cancellation scenario the server withholds the terminal result. Both the cancellation request and the accepted cancellation reply leave the job running. The final status becomes `:cancelled` when the server releases the result. The separate inspection suite tests how these outcomes affect a second goal. [Four redirect cases](../project/nav2-inspection-roadmap.md#running-the-native-and-adapter-tests-on-humble)
+In the timeout scenario, the report follows one job from `:timeout` through `:running` to `:ok` after late acceptance. In the cancellation scenario the server withholds the terminal result. Both the cancellation request and the accepted cancellation reply leave the job running. The final status becomes `:cancelled` when the server releases the result.
 
 The per-scenario event logs are canonical `mbt.evt.v1` JSONL files. They contain representative capability calls for each scenario. Request and response hashes use the runtime’s stable JSON key ordering. The Humble CI job regenerates the bundle and checks it against the fixtures.
 
@@ -108,7 +108,7 @@ python3 tools/run_nav2_capability_evidence.py \
 
 ## inspection regression tests
 
-The two inspection CTests run alongside this six-scenario evidence bundle. Both drive the four redirects through the same fake server. They check the full goal history by UUID, B’s fresh camera observation and every frame delivered to the recorder. [Run both inspection tests](../project/nav2-inspection-roadmap.md#running-the-native-and-adapter-tests-on-humble)
+The separate inspection CTests each run six redirects. Four let B complete its inspection. Two hold A’s acknowledgement or terminal result throughout the observation window. Both clients must report the missing response at the fixed deadline, keep B off the server and deliver every scripted frame to the recorder. [Run both inspection tests and capture the escalation events](../project/nav2-inspection-roadmap.md#running-the-native-and-adapter-tests-on-humble)
 
 ## gotchas
 

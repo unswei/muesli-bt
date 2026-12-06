@@ -38,11 +38,11 @@ public:
 
     bool server_ready() const { return client_->action_server_is_ready(); }
 
-    assignment assign(station target) {
+    assignment assign(station target, mission::clock::time_point now = mission::clock::now()) {
         if (active_) {
             active_->superseded = true;
         }
-        return mission_.assign(target);
+        return mission_.assign(target, now);
     }
 
     bool admit(assignment owner, viewpoint pose) { return mission_.admit(owner, pose); }
@@ -70,7 +70,7 @@ public:
 
     // Call after spinning the executor. Check terminal results before sending
     // cancellation, since the old goal may already have finished.
-    void poll() {
+    std::optional<handoff_escalation> poll(mission::clock::time_point now = mission::clock::now()) {
         if (active_) {
             try {
                 advance(*active_);
@@ -78,12 +78,18 @@ public:
                 active_->record->transport_error = error.what();
             }
         }
+        if (!active_) {
+            return std::nullopt;
+        }
+        const auto waiting_for = active_->accepted ? handoff_wait::terminal_result : handoff_wait::goal_acknowledgement;
+        return mission_.poll_handoff(active_->record->owner, now, waiting_for);
     }
 
     template<class Map>
     void observe(const frame& image, Map&& map) { mission_.observe(image, map); }
 
     const std::optional<inspection_record>& inspection() const { return mission_.inspection(); }
+    const std::optional<handoff_escalation>& escalation() const { return mission_.escalation(); }
 
 private:
     struct pending {

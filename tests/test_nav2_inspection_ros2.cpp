@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <iostream>
 #include <optional>
 #include <stdexcept>
@@ -12,7 +13,7 @@
 #include <unistd.h>
 
 #include "bt/runtime_host.hpp"
-#include "examples/nav2_real_stack/inspection_mission.hpp"
+#include "examples/nav2_real_stack/capability_inspection.hpp"
 #include "muslisp/cap_api.hpp"
 #include "muslisp/env_api.hpp"
 #include "muslisp/eval.hpp"
@@ -71,61 +72,34 @@ muslisp::env_ptr make_ros_env() {
     return env;
 }
 
-// Copy the public reply fields before the next Lisp call can collect the map.
-struct reply {
-    explicit reply(muslisp::value map) {
-        require(muslisp::is_map(map), "cap.call did not return a map");
-        const auto field = [&](const char* name) -> muslisp::value {
-            const auto found = map->map_data.find({muslisp::map_key_type::symbol, name});
-            return found == map->map_data.end() ? muslisp::make_nil() : found->second;
-        };
-        const auto text = [&](const char* name) -> std::string {
-            const auto v = field(name);
-            if (muslisp::is_nil(v)) {
-                return {};
-            }
-            return muslisp::is_string(v) ? muslisp::string_value(v) : muslisp::symbol_name(v);
-        };
-        status = text("status");
-        job = text("job_id");
-        phase = text("phase");
-        cancel_state = text("cancel_state");
-        error = text("error_code");
-        blocker = text("blocking_job_id");
-        host_reached = muslisp::boolean_value(field("host_reached"));
-    }
-    std::string status, job, phase, cancel_state, error, blocker;
-    bool host_reached;
-};
-
 struct fixture {
     fixture(muslisp::env_ptr env, const std::string& name, server::mode mode)
         : env(env), receiver("/adapter_inspection_" + std::to_string(getpid()) + "/" + name, mode) {
         muslisp::define(env, "action-name", muslisp::make_string(receiver.action_name()));
     }
 
-    reply send(assignment owner, viewpoint pose) {
-        return reply(muslisp::eval_source("(send-viewpoint " + std::to_string(pose.x) + " " +
+    navigation_reply send(assignment owner, viewpoint pose) {
+        return navigation_reply(muslisp::eval_source("(send-viewpoint " + std::to_string(pose.x) + " " +
             std::to_string(pose.y) + " \"inspection-" + std::to_string(owner.revision) + "\")", env));
     }
 
-    reply dispatch(assignment owner) {
-        std::optional<reply> submitted;
+    navigation_reply dispatch(assignment owner) {
+        std::optional<navigation_reply> submitted;
         require(executive.dispatch(owner, [&](assignment work, viewpoint pose) { submitted = send(work, pose); }),
                 "fresh viewpoint did not dispatch");
         require(!submitted->job.empty() && submitted->host_reached, "submitted goal has no queryable job");
         return *submitted;
     }
 
-    reply job_call(const char* operation, const std::string& job) {
+    navigation_reply job_call(const char* operation, const std::string& job) {
         muslisp::define(env, "queried-job", muslisp::make_string(job));
-        reply result(muslisp::eval_source("(job-call \"" + std::string(operation) + "\" queried-job)", env));
+        navigation_reply result(muslisp::eval_source("(job-call \"" + std::string(operation) + "\" queried-job)", env));
         require(result.job == job, "capability lost the identity of a known job");
         return result;
     }
 
     template <class Predicate>
-    reply await_status(const std::string& job, Predicate matches, const char* message) {
+    navigation_reply await_status(const std::string& job, Predicate matches, const char* message) {
         const auto deadline = std::chrono::steady_clock::now() + 5s;
         while (true) {
             const auto result = job_call("status", job);
@@ -142,7 +116,6 @@ struct fixture {
                 "the mission dispatched B while A owned motion");
         // Bypass the mission gate and address the same action by its relative name.
         auto& log = bt::default_runtime_host().events();
-        log.clear_ring();
         muslisp::define(env, "action-name", muslisp::make_string(receiver.action_name().substr(1)));
         const auto blocked = send(b, view_b);
         muslisp::define(env, "action-name", muslisp::make_string(receiver.action_name()));
@@ -151,12 +124,14 @@ struct fixture {
                 "the adapter must identify the blocking A job and suppress the B send");
         require(receiver.goal_count() == 1, "B reached the server while A owned motion");
         const auto events = log.snapshot();
-        require(std::any_of(events.begin(), events.end(), [&](const std::string& line) {
-                    return line.find("\"type\":\"cap_call_end\"") != std::string::npos &&
-                           line.find("\"request_id\":\"inspection-" + std::to_string(b.revision) + "\"") != std::string::npos &&
-                           line.find("\"blocking_job_id\":\"" + a_job + "\"") != std::string::npos &&
-                           line.find("\"host_reached\":false") != std::string::npos;
-                }), "the blocked call event lost B's request, A's blocking identity or the host boundary");
+        const auto end = std::find_if(events.rbegin(), events.rend(), [](const std::string& line) {
+            return line.find("\"type\":\"cap_call_end\"") != std::string::npos;
+        });
+        require(end != events.rend() &&
+                    end->find("\"request_id\":\"inspection-" + std::to_string(b.revision) + "\"") != std::string::npos &&
+                    end->find("\"blocking_job_id\":\"" + a_job + "\"") != std::string::npos &&
+                    end->find("\"host_reached\":false") != std::string::npos,
+                "the blocked call event lost B's request, A's blocking identity or the host boundary");
     }
 
     void frame_at(std::uint64_t seq, station marker, viewpoint pose) {
@@ -164,7 +139,7 @@ struct fixture {
     }
 
     void inspect_b(assignment b, const std::string& job) {
-        const auto result = await_status(job, [](const reply& r) { return r.status == ":ok"; },
+        const auto result = await_status(job, [](const navigation_reply& r) { return r.status == ":ok"; },
                                          "the adapter did not observe a successful B terminal result");
         require(result.phase == ":resolved" && executive.settle(b, goal_outcome::succeeded),
                 "B terminal result did not settle the current motion owner");
@@ -205,11 +180,14 @@ void redirect_before_send(muslisp::env_ptr env) {
     test_support::check_nav2_history(f.receiver, {{event::goal, uuid_b}, {event::succeeded, uuid_b}});
 }
 
-void redirect_during_navigation(muslisp::env_ptr env, const std::string& name, server::mode mode) {
-    fixture f(env, name, mode);
-    const bool held_ack = mode == server::mode::wait_for_goal_and_result_release;
-    const bool refusal = mode == server::mode::refuse_cancel_until_result_release;
-    const auto a = f.executive.assign(station::a);
+struct redirect {
+    assignment a, b;
+    navigation_reply submitted_a;
+    rclcpp_action::GoalUUID uuid_a;
+};
+
+redirect start_redirect(fixture& f, bool held_ack, mission::clock::time_point redirect_at) {
+    const auto a = f.executive.assign(station::a, redirect_at - 1s);
     require(f.executive.admit(a, view_a), "A proposal was rejected");
     const auto submitted_a = f.dispatch(a);
     require(f.receiver.wait_for_goal_count(1, 3s), "server never received A");
@@ -227,21 +205,32 @@ void redirect_during_navigation(muslisp::env_ptr env, const std::string& name, s
     require(status_a.status == ":running" && status_a.phase == (held_ack ? ":pending_ack" : ":executing"),
             "A has the wrong status before redirect");
     f.frame_at(1, station::a, view_a);
-    const auto b = f.executive.assign(station::b);
+    const auto b = f.executive.assign(station::b, redirect_at);
     require(f.executive.admit(b, view_b), "redirection blocked admission of fresh B work");
     f.require_b_blocked(b, submitted_a.job);
     const auto cancellation = f.job_call("cancel", submitted_a.job);
     require(cancellation.status == ":running", "cancel request manufactured a terminal outcome");
+    if (held_ack) {
+        require(cancellation.cancel_state == ":queued" && f.receiver.cancel_count() == 0,
+                "cancel intent did not wait for A's handle");
+    }
+    return {a, b, submitted_a, uuid_a};
+}
+
+void redirect_during_navigation(muslisp::env_ptr env, const std::string& name, server::mode mode) {
+    fixture f(env, name, mode);
+    const bool held_ack = mode == server::mode::wait_for_goal_and_result_release;
+    const bool refusal = mode == server::mode::refuse_cancel_until_result_release;
+    const auto redirected_at = mission::clock::time_point{} + 10s;
+    const auto [a, b, submitted_a, uuid_a] = start_redirect(f, held_ack, redirected_at);
     f.frame_at(2, station::b, view_b);
     require(!f.executive.inspection() && f.mapped == std::vector<std::uint64_t>{1, 2},
             "mapping stalled or an early B frame certified the inspection");
     if (held_ack) {
-        require(cancellation.cancel_state == ":queued" && f.receiver.cancel_count() == 0,
-                "cancel intent did not wait for A's handle");
         f.receiver.release_goal();
     }
     const auto reply_state = refusal ? ":refused" : ":accepted";
-    const auto cancel_reply = f.await_status(submitted_a.job, [&](const reply& r) {
+    const auto cancel_reply = f.await_status(submitted_a.job, [&](const navigation_reply& r) {
         return r.cancel_state == reply_state;
     }, "server's cancellation disposition was lost");
     require(cancel_reply.status == ":running" && cancel_reply.phase == ":executing",
@@ -252,11 +241,14 @@ void redirect_during_navigation(muslisp::env_ptr env, const std::string& name, s
 
     f.receiver.release_result();
     const auto terminal_status = refusal ? ":ok" : ":cancelled";
-    const auto terminal = f.await_status(submitted_a.job, [&](const reply& r) {
+    const auto terminal = f.await_status(submitted_a.job, [&](const navigation_reply& r) {
         return r.status == terminal_status && r.phase == ":resolved";
     }, "adapter lost A's actual terminal result");
     const auto a_outcome = terminal.status == ":ok" ? goal_outcome::succeeded : goal_outcome::cancelled;
-    require(f.executive.settle(a, a_outcome), "A's terminal result did not release motion");
+    capability_inspection_job job_a(a, submitted_a);
+    job_a.poll(f.executive, [&](const std::string& job) { return f.job_call("status", job); },
+               bt::default_runtime_host().events(), redirected_at + mission::handoff_timeout);
+    require(!f.executive.escalation(), "a terminal reply ready at the deadline caused an escalation");
     require(!f.executive.inspection(), "superseded A certified the redirected inspection");
     const auto submitted_b = f.dispatch(b);
     require(submitted_b.status == ":accepted" && submitted_a.job != submitted_b.job, "B did not get its own job");
@@ -270,13 +262,93 @@ void redirect_during_navigation(muslisp::env_ptr env, const std::string& name, s
         {refusal ? event::succeeded : event::cancelled, uuid_a}, {event::goal, uuid_b}, {event::succeeded, uuid_b}});
 }
 
+void unresolved_redirect(muslisp::env_ptr env, const std::string& name, server::mode mode) {
+    fixture f(env, name, mode);
+    auto& events = bt::default_runtime_host().events();
+    events.clear_ring();
+    const bool missing_ack = mode == server::mode::wait_for_goal_and_result_release;
+    const auto redirected_at = mission::clock::time_point{} + 10s;
+    const auto deadline = redirected_at + mission::handoff_timeout;
+    const auto [a, b, submitted_a, uuid_a] = start_redirect(f, missing_ack, redirected_at);
+    capability_inspection_job job_a(a, submitted_a);
+
+    std::vector<server::observation> expected{{event::goal, uuid_a}};
+    if (!missing_ack) {
+        f.await_status(submitted_a.job, [](const navigation_reply& r) { return r.cancel_state == ":accepted"; },
+                       "server never acknowledged cancellation of A");
+        expected.push_back({event::cancel, uuid_a});
+    }
+    const auto query = [&](const std::string& job) {
+        const auto status = f.job_call("status", job);
+        require(status.status == ":running" && status.phase == (missing_ack ? ":pending_ack" : ":executing") &&
+                    status.cancel_state == (missing_ack ? ":queued" : ":accepted"),
+                "A lost its outstanding acknowledgement, result or cancellation state");
+        return status;
+    };
+    // Only the mission clock advances. The fake server keeps the gate shut until teardown.
+    job_a.poll(f.executive, query, events, deadline - 1ms);
+    f.frame_at(2, station::b, view_b);
+    require(!f.executive.escalation(), "mission escalated before the hand-off deadline");
+    f.require_b_blocked(b, submitted_a.job);
+
+    job_a.poll(f.executive, query, events, deadline);
+    f.frame_at(3, station::b, view_b);
+    const auto reason = missing_ack ? handoff_wait::goal_acknowledgement : handoff_wait::terminal_result;
+    const auto& notice = f.executive.escalation();
+    require(notice && notice->blocking == a && notice->requested == b && notice->reason == reason &&
+                notice->deadline == deadline && notice->observed_at == deadline,
+            "deadline escalation did not identify A, B and the missing Nav2 response");
+    f.require_b_blocked(b, submitted_a.job);
+
+    job_a.poll(f.executive, query, events, deadline + mission::handoff_timeout);
+    f.frame_at(4, station::b, view_b);
+    f.require_b_blocked(b, submitted_a.job);
+    require(!f.executive.inspection() && f.mapped == std::vector<std::uint64_t>{1, 2, 3, 4},
+            "blocked B was inspected or the recorder lost a frame across escalation");
+    test_support::check_nav2_history(f.receiver, expected);
+
+    unsigned notices = 0;
+    for (const auto& line : events.snapshot()) {
+        if (line.find("\"code\":\"handoff_unresolved\"") == std::string::npos) {
+            continue;
+        }
+        ++notices;
+        require(line.find("\"type\":\"error\"") != std::string::npos &&
+                    line.find("\"component\":\"nav2_inspection\"") != std::string::npos &&
+                    line.find("\"job_id\":\"" + submitted_a.job + "\"") != std::string::npos &&
+                    line.find("\"blocking_station\":\"A\"") != std::string::npos &&
+                    line.find("\"requested_station\":\"B\"") != std::string::npos &&
+                    line.find("\"blocking_revision\":" + std::to_string(a.revision) + ",") != std::string::npos &&
+                    line.find("\"requested_revision\":" + std::to_string(b.revision) + ",") != std::string::npos &&
+                    line.find("\"deadline_ms\":500") != std::string::npos &&
+                    line.find("\"elapsed_ms\":500") != std::string::npos &&
+                    line.find(missing_ack ? "\"reason\":\"goal_acknowledgement\"" :
+                                            "\"reason\":\"terminal_result\"") != std::string::npos,
+                "canonical escalation event lost the operation, assignments, missing response or deadline");
+    }
+    require(notices == 1, "the adapter mission must publish exactly one escalation for A");
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc != 1 && (argc != 3 || std::string(argv[1]) != "--events")) {
+        std::cerr << "Usage: " << argv[0] << " [--events PATH]\n";
+        return 2;
+    }
     int status = 0;
     std::string scenario = "redirect before send";
     try {
         auto env = make_ros_env();
+        std::uintmax_t previous_size = 0;
+        if (argc == 3) {
+            if (std::filesystem::exists(argv[2])) {
+                previous_size = std::filesystem::file_size(argv[2]);
+            }
+            auto& events = bt::default_runtime_host().events();
+            events.set_path(argv[2]);
+            events.set_file_enabled(true);
+        }
         redirect_before_send(env);
         scenario = "accepted A, cancellation granted";
         redirect_during_navigation(env, "cancellation", server::mode::wait_for_result_release);
@@ -284,6 +356,14 @@ int main() {
         redirect_during_navigation(env, "refusal", server::mode::refuse_cancel_until_result_release);
         scenario = "redirect while A acknowledgement is held";
         redirect_during_navigation(env, "late_ack", server::mode::wait_for_goal_and_result_release);
+        scenario = "A acknowledgement absent through escalation";
+        unresolved_redirect(env, "missing_ack", server::mode::wait_for_goal_and_result_release);
+        scenario = "A terminal result absent through escalation";
+        unresolved_redirect(env, "missing_result", server::mode::wait_for_result_release);
+        if (argc == 3) {
+            bt::default_runtime_host().events().set_file_enabled(false);
+            require(std::filesystem::file_size(argv[2]) > previous_size, "no canonical events written to the trace");
+        }
     } catch (const std::exception& e) {
         std::cerr << "Nav2 adapter inspection failed (" << scenario << "): " << e.what() << '\n';
         status = 1;

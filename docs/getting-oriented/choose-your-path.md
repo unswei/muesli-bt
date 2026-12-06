@@ -30,7 +30,7 @@ A robot receives an inspection assignment for station A. The operator reassigns 
 | Setup | What to run and check |
 | --- | --- |
 | C++20, CMake and Ninja | Run the [portable redirect test](../project/nav2-inspection-roadmap.md#running-the-first-redirect-test). The receiver sees only B. A fresh simulated camera frame at B completes the inspection, and the independent recorder continues receiving frames. |
-| Ubuntu with ROS 2 Humble, Nav2 action messages and the ROS integration build | Run both clients through four redirects. Watch the server receive only B for a pre-send redirect. With A already sent, withhold its acknowledgement or grant or refuse cancellation and check which result releases B. [Native and adapter tests](../project/nav2-inspection-roadmap.md#running-the-native-and-adapter-tests-on-humble) |
+| Ubuntu with ROS 2 Humble, Nav2 action messages and the ROS integration build | Run both clients through six redirects. Watch B complete when A resolves. Then withhold A’s acknowledgement or result and check that the mission escalates at 500 ms, B stays blocked and mapping continues. [Native and adapter tests](../project/nav2-inspection-roadmap.md#running-the-native-and-adapter-tests-on-humble) |
 | A configured live Nav2 stack with map, localisation, controller and simulator | Follow the [navigation smoke capture](../evidence/wheeled-flagship-nav2-real-stack.md) to collect success and cancellation traces. The checked-in manifest records `pending_real_stack_capture`. The [inspection roadmap](../project/nav2-inspection-roadmap.md) describes the planned live inspection comparison. |
 
 ## inspect logs and replay evidence

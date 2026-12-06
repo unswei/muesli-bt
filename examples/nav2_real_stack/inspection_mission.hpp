@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -32,15 +33,33 @@ struct inspection_record {
     std::uint64_t sequence;
 };
 
+enum class handoff_wait { goal_acknowledgement, terminal_result };
+
+struct handoff_escalation {
+    assignment blocking;
+    assignment requested;
+    handoff_wait reason;
+    std::chrono::steady_clock::time_point deadline;
+    std::chrono::steady_clock::time_point observed_at;
+    bool operator==(const handoff_escalation&) const = default;
+};
+
 // Native inspection fixture. One mission owner serialises redirects, proposals,
 // dispatch, goal results and camera observations.
 class mission {
 public:
+    using clock = std::chrono::steady_clock;
+    static constexpr auto handoff_timeout = std::chrono::milliseconds{500};
+
     mission() = default;
     mission(const mission&) = delete;
     mission& operator=(const mission&) = delete;
 
-    assignment assign(station target) {
+    assignment assign(station target, clock::time_point now = clock::now()) {
+        if (outstanding_ && !handoff_deadline_) {
+            handoff_deadline_ = now + handoff_timeout;
+            escalation_.reset();
+        }
         owner_ = assignment{target, ++revision_};
         phase_ = phase::awaiting_viewpoint;
         inspection_.reset();
@@ -77,11 +96,24 @@ public:
             return false;
         }
         outstanding_.reset();
+        handoff_deadline_.reset();
         if (owner_ == owner) {
             phase_ = outcome == goal_outcome::succeeded ? phase::at_viewpoint : phase::unsuccessful;
         }
         return true;
     }
+
+    // Report the first overdue poll for this motion owner. Escalating never
+    // settles a ROS goal or consumes the replacement's admitted viewpoint.
+    std::optional<handoff_escalation> poll_handoff(assignment blocking, clock::time_point now, handoff_wait reason) {
+        if (outstanding_ != blocking || !handoff_deadline_ || now < *handoff_deadline_ || escalation_) {
+            return std::nullopt;
+        }
+        escalation_ = handoff_escalation{blocking, *owner_, reason, *handoff_deadline_, now};
+        return escalation_;
+    }
+
+    [[nodiscard]] const std::optional<handoff_escalation>& escalation() const { return escalation_; }
 
     template<class Map>
     void observe(const frame& observation, Map&& map) {
@@ -110,6 +142,8 @@ private:
     std::uint64_t revision_ = 0;
     std::optional<assignment> owner_;
     std::optional<assignment> outstanding_;
+    std::optional<clock::time_point> handoff_deadline_;
+    std::optional<handoff_escalation> escalation_;
     phase phase_ = phase::awaiting_viewpoint;
     viewpoint viewpoint_{};
     std::optional<std::uint64_t> latest_frame_;

@@ -86,6 +86,8 @@ The hashes are not a security boundary. Generated fragments still need parser, n
 
 For registered capabilities, `cap_call_end` records the `job_id`, `phase`, `cancel_state` and `blocking_job_id` fields when the adapter supplies them. In a Nav2 redirect, use A's job ID to join its timeout, status and cancellation observations. A locally blocked B call names A in `blocking_job_id` and records `host_reached=false`. The event data represents keyword values as strings such as `"pending_ack"`. [Navigation capability](../integration/cap-navigation-v1.md#redirecting-an-in-flight-nav2-goal)
 
+The inspection mission emits one `error` event with `component="nav2_inspection"` and `code="handoff_unresolved"` when its hand-off is still pending at the deadline. The `reason` is `goal_acknowledgement` or `terminal_result`. The payload identifies the blocking job, both stations and their assignment revisions. `deadline_ms` and `elapsed_ms` are measured from the first redirect away from the unresolved goal. Look up subsequent `cap_call_end` records by job ID to see whether A later resolved. [Capture a hand-off trace](../project/nav2-inspection-roadmap.md#running-the-native-and-adapter-tests-on-humble)
+
 ## generated fragment lifecycle events
 
 Generated subtree evidence uses these lifecycle events before any generated fragment is allowed to run:

@@ -4,7 +4,7 @@
 
 The first deployment towards v1.0 is a wheeled robot that can be redirected during a model-assisted inspection. The release decision is whether muesli makes this behaviour easier to integrate, extend or diagnose than a well-written native ROS 2 application with the same obligations. Either implementation should be able to pass every correctness test.
 
-The native C++ action client and the experimental Lisp capability adapter now exercise the same four redirects against a ROS 2 fake server. Both check which goal reaches Nav2, which camera frame certifies B and whether mapping continues. The adapter also exposes a queryable job ID when acknowledgement times out. The checked-in live-stack manifest still records a pending capture. The engineering-cost comparison remains open. [Nav2 evidence status](../evidence/wheeled-flagship-nav2-real-stack.md) · [Existing native comparison](../examples/invocation-authority-btcpp-comparison.md)
+The native C++ action client and the experimental Lisp capability adapter exercise six redirects against a ROS 2 fake server. Four complete the B inspection. In two, A’s acknowledgement or terminal result stays missing. The mission escalates once, holds B and keeps recording. The checked-in live-stack manifest still records a pending capture. The engineering-cost comparison remains open. [Nav2 evidence status](../evidence/wheeled-flagship-nav2-real-stack.md) · [Existing native comparison](../examples/invocation-authority-btcpp-comparison.md)
 
 ## when to use it
 
@@ -53,7 +53,7 @@ Drive cases at explicit barriers in the fake server. For a send that precedes th
 | Order | Work and deliverable | Exit decision |
 | --- | --- | --- |
 | 1. Make the first case reproducible | Start from the Humble fake-server harness and existing live-stack success/cancel helper. Add station identities, a delayed deterministic viewpoint, the pre-send barrier, an observer and a B inspection assertion. Run nominal, redirected and deliberately faulty controls from a clean checkout. Restore the relevant public CI/docs checks and triage the intermittent comparator failure before relying on comparative evidence. | A frozen event sequence catches a deliberately stale send, catches a permanent hold, and accepts a valid native run. Publish the launch command and failure artefacts. |
-| 2. Complete the hand-off contract | The native reference and capability adapter cover the four redirect cases below. Define the escalation bound for a permanently missing acknowledgement or result. Exercise the remaining disturbances, extract the reusable native adapter (B) and run the complete Lisp mission (C). | Each implementation passes the full fake-server matrix, including bounded escalation with B held. Document the lifecycle and capture the server’s goal history. |
+| 2. Complete the hand-off contract | The native reference and capability adapter cover the six redirect cases below, including escalation with B held. Exercise the remaining disturbances, extract the reusable native adapter (B) and run the complete Lisp mission (C). | Each implementation passes the full fake-server matrix. Document the lifecycle and capture the server’s goal history. |
 | 3. Run the live Nav2 comparison | Bring up the pinned simulator, map, localisation and Nav2 lifecycle nodes. First capture the existing success/cancel smoke paths. Then run the inspection matrix with fixed condition orderings for conformance and separately restarted closed-loop missions for task outcomes. Use cached model proposals for controlled comparisons and one real model-backed run per implementation to check the integration. | Produce server-observed goal histories, B camera evidence and a replayable bundle for every attempted mission. A passing check of the pending manifest does not qualify. Publish unresolved cases, resource costs and uncertainty. |
 | 4. Test transfer and diagnosis | Ask developers outside the implementation team to add a second asynchronous skill, such as a detector that certifies an inspection image. A delayed result from the previous assignment must never certify the new one. Give developers hidden incidents to diagnose using each stack's normal tools. | Compare first-integration cost, marginal second-skill cost and diagnosis accuracy/time using the rules below. Decide whether to package the adapter, promote the full runtime or retain a conformance suite. |
 | 5. Validate deployment and agent authoring | Repeat the nominal, redirect and accepted-goal cases on a physical wheeled robot with an operator and controller-side stop. Separately give an authoring agent a failing trace, allowed skills and one recovery slot. Compare its Lisp repair against constrained native XML or a typed builder with matched skills, model, budget and held-out disturbances. | Make hardware claims against measured trajectories and inspection records. Promote agent-authored recovery only if independent repairs improve held-out behaviour or reduce repair effort without breaking existing cases. |
@@ -93,6 +93,20 @@ ctest --test-dir build/linux-ros2 -R '^muesli_bt_nav2_inspection_(redirect|nativ
 | Redirect while the server holds A’s acknowledgement | The client retains A’s identity. The adapter returns a timeout with A’s job ID and queues a cancellation. Mapping advances. After late acceptance, the client cancels A by its handle and waits for its terminal result before sending B. |
 | Redirect after the server accepts A, cancellation granted | The client requests cancellation of A. While A's result is held, B can prepare its viewpoint and the recorder continues. The server receives B only after A returns cancelled. |
 | Redirect after the server accepts A, cancellation refused | A remains the outstanding motion and can finish successfully. Its success belongs to A. The client can then send B, and only B's arrival and camera frame can complete the inspection. |
+| A’s goal acknowledgement never arrives during observation | The server receives A’s goal. The client retains A’s local identity and cannot yet send a ROS cancellation. At 500 ms the mission reports `goal_acknowledgement`. The server sees one goal and zero cancellations. |
+| A’s terminal result never arrives during observation | The server accepts A and grants its cancellation request. At 500 ms the mission reports `terminal_result`. The server sees one goal and one cancellation request for A’s UUID. |
+
+The fixture starts the **500 ms hand-off deadline** when the mission first redirects away from an outstanding goal. Further assignments and cancellation replies leave that deadline in place. Each client processes ready transport replies and then checks the monotonic mission clock. A still-unresolved hand-off produces one escalation on the first poll at or beyond the deadline. A later authoritative goal rejection or terminal result can release motion for an explicitly dispatched current viewpoint.
+
+Both missing-response tests keep the server gate shut throughout the observation window. They inject clock samples at 499, 500 and 1000 ms after redirect. They check that B stays off the server, B never earns an inspection and the recorder receives all four scripted frames, including frames at and after expiry. This tests the policy at a fixed mission time. Poll frequency and scheduling on a deployed robot determine when an operator can receive the report.
+
+To inspect the two escalation records from your own run, capture the adapter's canonical event stream in a fresh file. The output identifies A's job, the blocking and requested assignments, the reason and the elapsed time since redirect.
+
+```bash
+trace=$(mktemp)
+build/linux-ros2/muesli_bt_nav2_inspection_redirect_ros2_tests --events "$trace"
+jq -c 'select(.type == "error" and .data.code == "handoff_unresolved") | .data' "$trace"
+```
 
 On a Humble CI failure, download the `nav2-inspection-ctest` artefact. The same CTest output is available locally in `build/linux-ros2/Testing/Temporary/LastTest.log`. A server-history mismatch prints the expected and observed events with their goal UUIDs.
 
@@ -100,7 +114,7 @@ The fake server records each goal, cancellation request and terminal result unde
 
 ### next implementation gate
 
-Hold A’s acknowledgement or terminal result for the entire observation window. Set a mission deadline and verify that the executive reports an unresolved hand-off, keeps B off the server and continues recording. Then run a complete Lisp inspection mission against the same server observations. [Navigation capability](../integration/cap-navigation-v1.md) · [ROS action goal states](https://design.ros2.org/articles/actions.html#goal-states)
+Express the complete inspection mission as a Lisp tree, including how an operator sees an unresolved hand-off. Run it against the same six server histories. Keep the held-out disturbances and the live-stack capture as separate gates. [Navigation capability](../integration/cap-navigation-v1.md) · [ROS action goal states](https://design.ros2.org/articles/actions.html#goal-states)
 
 A regression test now forces a worker in the timeout-only comparator to finish between queue draining and worker cleanup. Its queued completion must still acquire the terminal claim on the next poll. This addresses a concrete failure mode in the earlier comparator triage. The engineering-cost comparison remains open. [Controlled comparison](../examples/invocation-authority-controlled-campaign.md)
 
