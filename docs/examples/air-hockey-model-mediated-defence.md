@@ -183,8 +183,12 @@ with 0.130 ms p95 inference latency and no deadline fallback. Build, image,
 event, replay, timing and outcome artefacts are checksummed together. The report
 records `paper_split_opened: false`; WP6 does not authorise a `muesli_test` run.
 
-Gate G7 is driven by `configs/wp7_protocol.json`. `run_wp7.py check-protocol`
-is the last split-safe local check; the `run` command opens the 72-shot
+Gate G7 is driven by `configs/wp7_protocol.json`. The WP7 deadline-only
+control forwards the deadline-admitted proposal with `admission_only`
+dispatch. The invocation-scoped arm uses dispatch revalidation.
+`run_wp7.py check-native` exercises both arms with live and replayed
+responses against the bounded fake host. Together with `check-protocol`,
+this checks the treatment without reading the paper split. The `run` command opens the 72-shot
 `muesli_test` split and therefore requires explicit authorisation, an empty
 output directory, the exact read-only checkpoint and the immutable joint
 image. The passing campaign used

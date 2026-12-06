@@ -896,6 +896,7 @@ void run_p7_pair_half(const scenario_options& options,
         paper.replay ? std::optional<bt::vla_response>{
                            paper_replay_response(paper.provider_action)}
                      : std::nullopt;
+    const bool baseline = policy == bt::vla_acceptance_policy::deadline_only;
     scenario_rig rig(
         options.socket_path, options.tree_path, std::move(scenario), policy,
         {completion}, true, options.event_path, replay,
@@ -907,7 +908,9 @@ void run_p7_pair_half(const scenario_options& options,
             .replace_track_steps = {},
             .terminate_at_step = std::nullopt,
         },
-        paper.run_id);
+        paper.run_id,
+        baseline ? air_hockey_demo::dispatch_authority_mode::admission_only
+                 : air_hockey_demo::dispatch_authority_mode::revalidate);
     check(rig.tick() == bt::status::running,
           "WP7 paired trial did not submit its request");
     const std::uint64_t job = rig.only_job_id();
@@ -935,7 +938,6 @@ void run_p7_pair_half(const scenario_options& options,
         paper.completion_delay_ms - elapsed_control_ms});
     completion->release();
 
-    const bool baseline = policy == bt::vla_acceptance_policy::deadline_only;
     wait_for_authority(rig, job, baseline ? bt::vla_authority_state::accepted
                                           : bt::vla_authority_state::rejected);
     if (baseline) {
