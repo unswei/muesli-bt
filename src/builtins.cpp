@@ -2994,7 +2994,8 @@ void emit_adapter_cap_call_event(std::string_view event_type,
                                  const std::string* status = nullptr,
                                  const std::string* request_hash = nullptr,
                                  const std::string* response_hash = nullptr,
-                                 bool host_reached = false) {
+                                 bool host_reached = false,
+                                 value job_response = nullptr) {
     std::ostringstream data;
     data << "{\"request_id\":\"" << bt::event_log::json_escape(request_id) << "\","
          << "\"capability\":\"" << bt::event_log::json_escape(capability) << "\","
@@ -3010,6 +3011,19 @@ void emit_adapter_cap_call_event(std::string_view event_type,
     }
     if (response_hash != nullptr && !response_hash->empty()) {
         data << ",\"response_hash\":\"" << bt::event_log::json_escape(*response_hash) << "\"";
+    }
+    if (job_response != nullptr) {
+        for (const char* key : {"job_id", "phase", "cancel_state", "blocking_job_id"}) {
+            const auto field = map_lookup_option(job_response, key);
+            if (!field || !(is_string(*field) || is_symbol(*field))) {
+                continue;
+            }
+            auto text = text_from_value_or_empty(*field, key);
+            if (is_symbol(*field) && text.starts_with(':')) {
+                text.erase(0, 1);
+            }
+            data << ",\"" << key << "\":\"" << bt::event_log::json_escape(text) << "\"";
+        }
     }
     data << '}';
     (void)bt::default_runtime_host().events().emit(event_type, std::nullopt, data.str());
@@ -3132,7 +3146,8 @@ value call_registered_capability(value request_map, const std::string& capabilit
                                 &status,
                                 &request_hash,
                                 &response_hash,
-                                host_reached);
+                                host_reached,
+                                response);
     return response;
 }
 

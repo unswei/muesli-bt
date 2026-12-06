@@ -36,12 +36,12 @@ The ROS2-gated helper executable loads:
 
 It then ticks `wheeled-goal-flagship-nav-capability` with scalar blackboard inputs for a navigation goal.
 
-The `cap-navigation-tick` host action builds a `cap.navigation.request.v1` map. The registered Nav2 backend converts that request into a `NavigateToPose` goal and stores the returned job state on the blackboard.
+The `cap-navigation-tick` host action builds a `cap.navigation.request.v1` map. The registered Nav2 backend converts the request into a `NavigateToPose` goal. If acknowledgement times out, the tree retains the job ID and the capture loop keeps ticking within its configured limit.
 
 The evidence runner captures two scenarios:
 
 - `success`: submit a goal, poll status, and finish with `:ok`
-- `cancel`: submit a goal, inject a collision branch, call cancel, and finish with `:cancelled`
+- `cancel`: submit a goal, inject a collision branch and wait for Nav2's terminal `:cancelled` result
 
 Each captured scenario writes:
 

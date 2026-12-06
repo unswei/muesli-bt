@@ -88,6 +88,21 @@ The optional Nav2 adapter maps feedback into `progress` fields:
 - `number_of_recoveries`
 - `distance_remaining_m`
 
+### redirecting an in-flight Nav2 goal
+
+Keep the `job_id` returned by `navigate-to-pose`, including when the call returns `:timeout` with `error_code="goal_accept_timeout"`. The goal request has already been sent. The initial call can wait for server discovery and then for goal acknowledgement, each up to the request timeout. Subsequent `status` and `cancel` calls service ready ROS callbacks and return the latest known state without waiting for a future reply.
+
+| Observation | What the mission can do |
+| --- | --- |
+| `phase=:pending_ack` | Keep recording sensor frames and prepare B's viewpoint. Calling `cancel` once queues the request until A has a ROS goal handle. |
+| `phase=:executing` | Poll A by its ID. An outstanding cancellation reports `cancel_state` as `:requested`, `:accepted` or `:refused`. A granted or refused cancellation still leaves A in control of motion. |
+| `phase=:resolved` | Read A's terminal status. Success is `:ok`, cancellation is `:cancelled`, an aborted goal is `:error` and a server rejection is `:rejected`. The mission can now submit the current B viewpoint. |
+| `:rejected` with `error_code="goal_in_flight"` | The adapter withheld the competing goal locally. `host_reached` is false and `blocking_job_id` identifies the job to query. Recheck B's assignment before submitting it after A resolves. |
+
+Before acknowledgement, a queued cancellation reports `cancel_state=:queued`. If the adapter cannot confirm the cancellation, it reports `:unconfirmed`. The optional `transport_error` field gives the reason for an uncertain exchange. Repeating `cancel` on the same job observes the existing request. The adapter sends at most one ROS cancellation for that job.
+
+The guard covers callers sharing this adapter instance and the same resolved Nav2 action endpoint. An unobserved acknowledgement or terminal result keeps that endpoint occupied. The job record lasts for the lifetime of the adapter. A mission that needs bounded recovery must define how to escalate continued uncertainty.
+
 ## example
 
 ```lisp
@@ -111,7 +126,7 @@ The optional Nav2 adapter maps feedback into `progress` fields:
 
 The built-in adapter is a mock. It proves the user-facing contract, event shape, and replay hashes. It does not prove Nav2, a physical robot, or a live ROS action server.
 
-On the experimental Nav2 adapter, `cancel` can return `:cancelled` as soon as the cancellation service replies, including when the service refuses the request. Poll `status` with the job ID to obtain the action's terminal outcome before dispatching conflicting motion. If goal acknowledgement times out, the current adapter drops the local job ID, so the caller cannot use it to reconcile a late acceptance. The native reference tests exercise the intended hand-off. [Inspection roadmap](../project/nav2-inspection-roadmap.md#running-the-native-and-adapter-tests-on-humble)
+If Nav2 refuses to cancel A and A eventually succeeds, the success belongs to A. Inspecting B still requires B's own successful arrival and a fresh observation. The native and adapter tests check the goal ordering and camera evidence for all four redirects. [Inspection roadmap](../project/nav2-inspection-roadmap.md#running-the-native-and-adapter-tests-on-humble)
 
 The optional adapter has fake-server evidence. The [live-stack capture](../evidence/wheeled-flagship-nav2-real-stack.md) remains pending.
 

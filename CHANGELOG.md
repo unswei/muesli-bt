@@ -5,6 +5,12 @@ muesli-bt
 ## [Unreleased]
 
 ### Added
+- The experimental Nav2 adapter retains the job ID after an acknowledgement
+  timeout. Callers can query A, queue cancellation before acceptance and see
+  whether Nav2 granted or refused it. The adapter blocks a second goal on the
+  same endpoint until A is rejected or returns a terminal result. Four redirect cases
+  check the adapter against the native reference, including fresh B inspection
+  evidence and continued mapping.
 - A native ROS 2 Humble reference tests Nav2 inspection redirects before
   submission, during acknowledgement and during execution. It tracks the old
   goal through cancellation and its terminal result before dispatching the

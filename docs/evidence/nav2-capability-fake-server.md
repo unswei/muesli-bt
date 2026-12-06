@@ -50,6 +50,8 @@ The checked scenarios are:
 
 The report records scenario name, request operation, statuses, host reach, job id, request and response hashes, progress summary, fake-server goal and cancel counts, and the received pose summary when a fake server receives a goal.
 
+In the timeout scenario, the report follows one job from `:timeout` through `:running` to `:ok` after late acceptance. In the cancellation scenario the server withholds the terminal result. Both the cancellation request and the accepted cancellation reply leave the job running. The final status becomes `:cancelled` when the server releases the result. The separate inspection suite tests how these outcomes affect a second goal. [Four redirect cases](../project/nav2-inspection-roadmap.md#running-the-native-and-adapter-tests-on-humble)
+
 The per-scenario event logs are canonical `mbt.evt.v1` JSONL files. They contain representative capability calls for each scenario. Request and response hashes use the runtime’s stable JSON key ordering. The Humble CI job regenerates the bundle and checks it against the fixtures.
 
 ## api / syntax
@@ -106,7 +108,7 @@ python3 tools/run_nav2_capability_evidence.py \
 
 ## inspection regression tests
 
-The inspection tests run alongside this evidence helper. The adapter test redirects from A to B after admitting A and checks that only B reaches the action server. A separate native ROS 2 reference also redirects after A has been accepted. It checks the cancellation response, the actual outcome for A and a fresh camera observation for B. These are executable CTests. The six-scenario fixture bundle above covers the capability adapter. [Run both inspection tests](../project/nav2-inspection-roadmap.md#running-the-native-and-adapter-tests-on-humble)
+The two inspection CTests run alongside this six-scenario evidence bundle. Both drive the four redirects through the same fake server. They check the full goal history by UUID, B’s fresh camera observation and every frame delivered to the recorder. [Run both inspection tests](../project/nav2-inspection-roadmap.md#running-the-native-and-adapter-tests-on-humble)
 
 ## gotchas
 

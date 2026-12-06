@@ -280,7 +280,8 @@ value wait_for_status(scenario_summary& summary,
                       const std::string& request_id,
                       const std::string& action_name,
                       const std::string& expected_status,
-                      bool require_progress) {
+                      bool require_progress,
+                      const std::string& expected_cancel_state = {}) {
     value last = make_nil();
     gc_root_scope roots(muslisp::default_gc());
     roots.add(&last);
@@ -297,13 +298,14 @@ value wait_for_status(scenario_summary& summary,
         const std::optional<value> progress = map_lookup_symbol_value(last, "progress");
         const bool has_progress = progress.has_value() && is_map(*progress) &&
                                   map_lookup_symbol_value(*progress, "distance_remaining_m").has_value();
-        if (status == expected_status && (!require_progress || has_progress)) {
+        if (status == expected_status && (!require_progress || has_progress) &&
+            (expected_cancel_state.empty() || map_symbol_text(last, "cancel_state") == expected_cancel_state)) {
             append_new_cap_events(summary, before_count);
             return last;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    return last;
+    throw std::runtime_error(request_id + " did not reach " + expected_status);
 }
 
 std::string progress_summary(value response) {
@@ -434,7 +436,8 @@ scenario_summary run_cancelled() {
     summary.name = "cancelled";
     const std::string action_name = "/muesli_bt_nav2_evidence/cancelled/navigate_to_pose";
     env_ptr env = make_ros2_env("nav2-evidence-cancelled");
-    test_support::nav2_fake_action_server server(action_name, test_support::nav2_fake_action_server::mode::accept_delay);
+    test_support::nav2_fake_action_server server(action_name,
+                                                test_support::nav2_fake_action_server::mode::wait_for_result_release);
     gc_root_scope roots(muslisp::default_gc());
     value accepted = eval_recording(summary,
                                     env,
@@ -448,20 +451,22 @@ scenario_summary run_cancelled() {
         throw std::runtime_error("cancelled fake server did not receive goal");
     }
     record_pose(summary, server.last_goal());
-    value cancelled = eval_recording(summary,
-                                     env,
-                                     nav2_request_script("cancel",
-                                                         "nav2-evidence-cancel-request",
-                                                         action_name,
-                                                         "  (map.set! req 'job_id " +
-                                                             lisp_string_literal(summary.job_id) + ") "
-                                                                 "  (map.set! req 'timeout_ms 500) ",
+    value requested = eval_recording(summary, env,
+                                     nav2_request_script("cancel", "nav2-evidence-cancel-request", action_name,
+                                                         "  (map.set! req 'job_id " + lisp_string_literal(summary.job_id) +
+                                                             ") (map.set! req 'timeout_ms 500) ",
                                                          false));
+    roots.add(&requested);
+    record_response(summary, requested);
+    value cancelling = wait_for_status(summary, env, summary.job_id, "nav2-evidence-cancel-accepted",
+                                       action_name, ":running", false, ":accepted");
+    roots.add(&cancelling);
+    record_response(summary, cancelling);
+    server.release_result();
+    value cancelled = wait_for_status(summary, env, summary.job_id, "nav2-evidence-cancelled-status",
+                                      action_name, ":cancelled", false);
     roots.add(&cancelled);
     record_response(summary, cancelled);
-    if (!server.wait_for_cancel_count(1, std::chrono::milliseconds(500))) {
-        throw std::runtime_error("cancelled fake server did not observe cancel");
-    }
     summary.fake_server_goal_count = server.goal_count();
     summary.fake_server_cancel_count = server.cancel_count();
     finish_scenario(summary);
@@ -491,22 +496,32 @@ scenario_summary run_timeout() {
     summary.name = "timeout";
     const std::string action_name = "/muesli_bt_nav2_evidence/timeout/navigate_to_pose";
     env_ptr env = make_ros2_env("nav2-evidence-timeout");
-    test_support::nav2_fake_action_server server(action_name, test_support::nav2_fake_action_server::mode::slow_goal_accept);
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    test_support::nav2_fake_action_server server(action_name,
+                                                test_support::nav2_fake_action_server::mode::wait_for_goal_and_result_release);
     gc_root_scope roots(muslisp::default_gc());
     value timeout = eval_recording(summary,
                                    env,
                                    nav2_request_script("navigate-to-pose",
                                                        "nav2-evidence-timeout",
                                                        action_name,
-                                                       "  (map.set! req 'timeout_ms 50) "));
+                                                       "  (map.set! req 'timeout_ms 500) "));
     roots.add(&timeout);
     record_response(summary, timeout);
+    if (summary.job_id.empty() || !server.wait_for_goal_count(1, std::chrono::milliseconds(500))) {
+        throw std::runtime_error("timed-out goal must reach the server and retain its job ID");
+    }
+    value pending = wait_for_status(summary, env, summary.job_id, "nav2-evidence-pending-ack", action_name,
+                                    ":running", false);
+    roots.add(&pending);
+    record_response(summary, pending);
+    server.release_goal();
+    server.release_result();
+    value ok = wait_for_status(summary, env, summary.job_id, "nav2-evidence-late-success", action_name, ":ok", false);
+    roots.add(&ok);
+    record_response(summary, ok);
     summary.fake_server_goal_count = server.goal_count();
     summary.fake_server_cancel_count = server.cancel_count();
-    if (summary.fake_server_goal_count > 0) {
-        record_pose(summary, server.last_goal());
-    }
+    record_pose(summary, server.last_goal());
     finish_scenario(summary);
     return summary;
 }

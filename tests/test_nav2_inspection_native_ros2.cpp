@@ -10,7 +10,7 @@
 #include <unistd.h>
 
 #include "examples/nav2_real_stack/native_inspection_client.hpp"
-#include "tests/ros2_nav2_test_harness.hpp"
+#include "tests/ros2_nav2_history.hpp"
 
 namespace {
 
@@ -74,35 +74,6 @@ struct fixture {
     std::vector<std::uint64_t> mapped;
 };
 
-const char* event_name(event value) {
-    switch (value) {
-    case event::goal: return "goal";
-    case event::cancel: return "cancel";
-    case event::succeeded: return "succeeded";
-    case event::cancelled: return "cancelled";
-    case event::aborted: return "aborted";
-    }
-    return "unknown";
-}
-
-void check_history(const server& receiver, const std::vector<server::observation>& expected) {
-    const auto actual = receiver.observations();
-    if (actual == expected) {
-        return;
-    }
-    const auto print = [](const auto& history) {
-        for (const auto& row : history) {
-            std::cerr << ' ' << event_name(row.kind) << '(' << rclcpp_action::to_string(row.uuid) << ')';
-        }
-        std::cerr << '\n';
-    };
-    std::cerr << "Expected:";
-    print(expected);
-    std::cerr << "Observed:";
-    print(actual);
-    throw std::runtime_error("unexpected server goal history");
-}
-
 void redirect_before_send() {
     fixture f("before_send", server::mode::wait_for_result_release);
     const auto a = f.native.assign(station::a);
@@ -117,7 +88,7 @@ void redirect_before_send() {
     f.frame_at(2, station::b, view_b);
     f.receiver.release_result();
     f.inspect_b(b, goal_b);
-    check_history(f.receiver, {{event::goal, *goal_b->uuid}, {event::succeeded, *goal_b->uuid}});
+    test_support::check_nav2_history(f.receiver, {{event::goal, *goal_b->uuid}, {event::succeeded, *goal_b->uuid}});
 }
 
 void redirect_during_navigation(const std::string& name, server::mode mode) {
@@ -166,7 +137,7 @@ void redirect_during_navigation(const std::string& name, server::mode mode) {
     require(goal_b != nullptr, "B stayed blocked after A settled");
     f.inspect_b(b, goal_b);
     require(*goal_a->uuid != *goal_b->uuid, "A and B reused a ROS goal UUID");
-    check_history(f.receiver, {{event::goal, *goal_a->uuid}, {event::cancel, *goal_a->uuid},
+    test_support::check_nav2_history(f.receiver, {{event::goal, *goal_a->uuid}, {event::cancel, *goal_a->uuid},
                                {refuse ? event::succeeded : event::cancelled, *goal_a->uuid},
                                {event::goal, *goal_b->uuid}, {event::succeeded, *goal_b->uuid}});
 }

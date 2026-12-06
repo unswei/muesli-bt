@@ -268,7 +268,8 @@ summary run_scenario(muslisp::env_ptr env, const options& opts) {
             ++ticks;
             break;
         }
-        if (nav_status == "rejected" || nav_status == "timeout" || nav_status == "error" ||
+        const bool awaiting_ack = inst && blackboard_value<std::string>(*inst, "nav_phase") == "pending_ack";
+        if (nav_status == "rejected" || (nav_status == "timeout" && !awaiting_ack) || nav_status == "error" ||
             nav_status == "unreachable") {
             ++ticks;
             break;

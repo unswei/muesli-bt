@@ -36,7 +36,7 @@ The variant has three branches:
 2. collision recovery
 3. navigation capability
 
-The collision branch cancels an active navigation job before selecting the fixed avoid command. The navigation branch uses `cap-navigation-tick`, which builds a `cap.navigation.request.v1` map from scalar blackboard keys and calls the same internal path as Lisp `(cap.call request-map)`.
+The collision branch requests cancellation of an active navigation job. With the Nav2 adapter, it waits for the job to resolve before selecting the fixed avoid command. The navigation branch uses `cap-navigation-tick`, which builds a `cap.navigation.request.v1` map from scalar blackboard keys and calls the same internal path as Lisp `(cap.call request-map)`. An acknowledgement timeout with a job ID keeps the tree running so later ticks can reconcile that job.
 
 The core evidence checker regenerates the fixture bundle by ticking the BT through `muslisp`, extracting representative `cap_call_start` and `cap_call_end` records, validating the event shape, and comparing the result with checked-in artefacts.
 
@@ -72,6 +72,7 @@ The action writes:
 
 - `nav_status`
 - `nav_job_id`
+- `nav_phase` and `nav_cancel_state`, when the adapter provides lifecycle information
 - `nav_request_hash`
 - `nav_response_hash`
 - `nav_host_reached`

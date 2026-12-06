@@ -86,17 +86,17 @@ def validate_report(root: Path) -> None:
         "accepted_success": [":accepted", ":running", ":ok"],
         "rejected": [":rejected"],
         "abort_error": [":accepted", ":error"],
-        "cancelled": [":accepted", ":cancelled"],
+        "cancelled": [":accepted", ":running", ":running", ":cancelled"],
         "unavailable": [":unavailable"],
-        "timeout": [":timeout"],
+        "timeout": [":timeout", ":running", ":ok"],
     }
     expect_host = {
         "accepted_success": [True, True, True],
         "rejected": [True],
         "abort_error": [True, True],
-        "cancelled": [True, True],
+        "cancelled": [True, True, True, True],
         "unavailable": [False],
-        "timeout": [True],
+        "timeout": [True, True, True],
     }
     for name, statuses in expect_statuses.items():
         scenario = scenarios[name]
@@ -112,11 +112,17 @@ def validate_report(root: Path) -> None:
         raise AssertionError("accepted_success should report normalised Nav2 feedback")
     if scenarios["cancelled"].get("fake_server_cancel_count") != 1:
         raise AssertionError("cancelled should observe one fake-server cancel")
+    if scenarios["timeout"].get("fake_server_goal_count") != 1:
+        raise AssertionError("the timed-out request should reach the fake server exactly once")
     if scenarios["unavailable"].get("fake_server_goal_count") != 0:
         raise AssertionError("unavailable should not reach a fake action server")
 
 
 def validate_events(root: Path) -> None:
+    job_phases = {
+        "cancelled": ["executing", "executing", "executing", "resolved"],
+        "timeout": ["pending_ack", "pending_ack", "resolved"],
+    }
     for scenario in EXPECTED_SCENARIOS:
         path = root / scenario / "events.jsonl"
         if not path.is_file():
@@ -131,6 +137,16 @@ def validate_events(root: Path) -> None:
         for line in lines:
             if line.get("type") in {"cap_call_start", "cap_call_end"} and line.get("data", {}).get("adapter") != "nav2":
                 raise AssertionError(f"{scenario}: capability call event should identify adapter=nav2")
+        if scenario in job_phases:
+            results = [line["data"] for line in lines if line["type"] == "cap_call_end"]
+            if [result.get("phase") for result in results] != job_phases[scenario]:
+                raise AssertionError(f"{scenario}: recorded phases do not show the expected job lifecycle")
+            if not results[0].get("job_id") or len({result.get("job_id") for result in results}) != 1:
+                raise AssertionError(f"{scenario}: each result should identify the same job")
+            if scenario == "cancelled":
+                cancel_states = [result.get("cancel_state") for result in results[1:3]]
+                if cancel_states != ["requested", "accepted"]:
+                    raise AssertionError("the trace must show cancellation requested and accepted before resolution")
 
 
 def compare_trees(expected: Path, actual: Path) -> None:

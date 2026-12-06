@@ -25,6 +25,7 @@ namespace muslisp::integrations::ros2 {
 namespace {
 
 using NavigateToPose = nav2_msgs::action::NavigateToPose;
+using NavigateClient = rclcpp_action::Client<NavigateToPose>;
 using NavigateGoalHandle = rclcpp_action::ClientGoalHandle<NavigateToPose>;
 
 std::string normalize_option_key(std::string key) {
@@ -206,10 +207,10 @@ value result_map(const std::string& operation,
                  value progress = make_nil(),
                  const std::string& error_code = {},
                  const std::string& error = {}) {
-    value out = make_map();
     gc_root_scope roots(default_gc());
-    roots.add(&out);
     roots.add(&progress);
+    value out = make_map();
+    roots.add(&out);
     map_set_symbol(out, "schema_version", make_string("cap.navigation.result.v1"));
     map_set_symbol(out, "capability", make_string("cap.navigation.v1"));
     map_set_symbol(out, "operation", make_string(operation));
@@ -238,7 +239,7 @@ std::string next_job_id(const std::string& request_id) {
     return request_id + "-nav2-" + std::to_string(next_id.fetch_add(1, std::memory_order_relaxed));
 }
 
-std::string result_status(const NavigateGoalHandle::WrappedResult& result) {
+std::optional<std::string> result_status(const NavigateGoalHandle::WrappedResult& result) {
     switch (result.code) {
         case rclcpp_action::ResultCode::SUCCEEDED:
             return "ok";
@@ -246,9 +247,8 @@ std::string result_status(const NavigateGoalHandle::WrappedResult& result) {
             return "cancelled";
         case rclcpp_action::ResultCode::ABORTED:
             return "error";
-        case rclcpp_action::ResultCode::UNKNOWN:
         default:
-            return "error";
+            return std::nullopt;
     }
 }
 
@@ -303,6 +303,10 @@ public:
             {"adapter_schema", "string", true},
             {"host_reached", "boolean", true},
             {"job_id", "string", false},
+            {"phase", "keyword", false},
+            {"cancel_state", "keyword", false},
+            {"blocking_job_id", "string", false},
+            {"transport_error", "string", false},
             {"progress", "map", false},
             {"request_hash", "string", true},
             {"response_hash", "string", true},
@@ -311,17 +315,17 @@ public:
     }
 
     [[nodiscard]] value call(value request_map) override {
+        // Only this executor delivers action callbacks. Serialising calls also makes
+        // checking an endpoint and reserving it before dispatch one operation.
+        const std::lock_guard<std::mutex> lock(call_mutex_);
         const std::string operation = map_lookup_text_or(request_map, "operation", "", "cap.navigation operation");
         const std::string request_id = map_lookup_text_or(request_map, "request_id", "nav2-request", "cap.navigation request_id");
         try {
             if (operation == "navigate-to-pose") {
                 return navigate_to_pose(request_map, request_id);
             }
-            if (operation == "status") {
-                return status(request_map, request_id);
-            }
-            if (operation == "cancel") {
-                return cancel(request_map, request_id);
+            if (operation == "status" || operation == "cancel") {
+                return query_job(operation, request_map, request_id);
             }
             return result_map(operation, request_id, "rejected", false, {}, make_nil(), "unsupported_operation",
                               "operation is not supported by the Nav2 adapter");
@@ -340,148 +344,175 @@ public:
 private:
     struct job_record {
         std::string job_id;
-        std::string action_name;
-        NavigateGoalHandle::SharedPtr handle;
-        std::shared_ptr<const NavigateToPose::Feedback> last_feedback;
-        std::optional<NavigateGoalHandle::WrappedResult> result;
+        NavigateClient::SharedPtr client;
+        NavigateGoalHandle::SharedPtr handle{};
+        std::shared_ptr<const NavigateToPose::Feedback> last_feedback{};
+        std::optional<std::string> terminal{};
+        std::string cancel_state{};
+        std::string transport_error{};
     };
 
-    rclcpp_action::Client<NavigateToPose>::SharedPtr client_for(const std::string& action_name) {
+    NavigateClient::SharedPtr client_for(const std::string& action_name) {
         auto it = clients_.find(action_name);
         if (it != clients_.end()) {
             return it->second;
         }
         auto client = rclcpp_action::create_client<NavigateToPose>(node_, action_name);
-        clients_[action_name] = client;
+        clients_.emplace(action_name, client);
         return client;
+    }
+
+    static value job_response(const job_record& job, const std::string& operation, const std::string& request_id,
+                              const std::string& status, const std::string& error_code = {}, const std::string& error = {}) {
+        const bool rejected = job.terminal == "rejected";
+        const bool include_progress = job.handle && !job.terminal && (operation == "status" || status == "accepted");
+        value out = result_map(operation, request_id, job.terminal.value_or(status), true, job.job_id,
+                               include_progress ? make_progress_map(job.last_feedback.get()) : make_nil(),
+                               rejected ? "goal_rejected" : error_code,
+                               rejected ? "NavigateToPose action server rejected the goal" : error);
+        gc_root_scope roots(default_gc());
+        roots.add(&out);
+        const char* phase = job.terminal ? ":resolved" : (job.handle ? ":executing" : ":pending_ack");
+        map_set_symbol(out, "phase", make_symbol(phase));
+        if (!job.terminal && !job.cancel_state.empty()) {
+            map_set_symbol(out, "cancel_state", make_symbol(job.cancel_state));
+        }
+        if (!job.terminal && !job.transport_error.empty()) {
+            map_set_symbol(out, "transport_error", make_string(job.transport_error));
+        }
+        return out;
+    }
+
+    static void send_cancel(job_record& job) {
+        const auto uuid = job.handle->get_goal_id();
+        job.cancel_state = ":requested";
+        try {
+            job.client->async_cancel_goal(job.handle, [&job, uuid](NavigateClient::CancelResponse::SharedPtr reply) {
+                if (job.terminal) {
+                    return;
+                }
+                if (reply->return_code == NavigateClient::CancelResponse::ERROR_NONE &&
+                    std::any_of(reply->goals_canceling.begin(), reply->goals_canceling.end(),
+                                [&uuid](const auto& goal) { return goal.goal_id.uuid == uuid; })) {
+                    job.cancel_state = ":accepted";
+                } else if (reply->return_code == NavigateClient::CancelResponse::ERROR_REJECTED) {
+                    job.cancel_state = ":refused";
+                } else {
+                    job.cancel_state = ":unconfirmed";
+                    job.transport_error = "Nav2 did not confirm cancellation of this goal";
+                }
+            });
+        } catch (const std::exception& e) {
+            job.cancel_state = ":unconfirmed";
+            job.transport_error = e.what();
+        }
     }
 
     value navigate_to_pose(value request_map, const std::string& request_id) {
         const std::string action_name = map_lookup_text_or(request_map, "action_name", "/navigate_to_pose", "cap.navigation action_name");
         const std::int64_t timeout_ms = request_timeout_ms(request_map, 100);
+        NavigateToPose::Goal goal;
+        goal.pose = target_to_pose(request_map, *node_);
+
+        executor_->spin_some();
+        // rcl_action sends motion through this service. Namespace expansion and
+        // service remaps can make different action names address the same host.
+        const auto endpoint = node_->get_node_services_interface()->resolve_service_name(action_name + "/_action/send_goal");
+        const auto owner = latest_by_endpoint_.find(endpoint);
+        if (owner != latest_by_endpoint_.end() && !owner->second->terminal) {
+            value out = result_map("navigate-to-pose", request_id, "rejected", false, {}, make_nil(), "goal_in_flight",
+                                   "the previous NavigateToPose goal is unresolved");
+            gc_root_scope roots(default_gc());
+            roots.add(&out);
+            map_set_symbol(out, "blocking_job_id", make_string(owner->second->job_id));
+            return out;
+        }
         auto client = client_for(action_name);
         if (!client->wait_for_action_server(std::chrono::milliseconds(timeout_ms))) {
             return result_map("navigate-to-pose", request_id, "unavailable", false, {}, make_nil(), "server_unavailable",
                               "NavigateToPose action server is unavailable");
         }
-
-        NavigateToPose::Goal goal;
-        goal.pose = target_to_pose(request_map, *node_);
         const std::string job_id = next_job_id(request_id);
+        auto& job = jobs_.emplace(job_id, job_record{job_id, client}).first->second;
 
-        {
-            const std::lock_guard<std::mutex> lock(mutex_);
-            jobs_[job_id] = job_record{
-                .job_id = job_id,
-                .action_name = action_name,
-                .handle = {},
-                .last_feedback = {},
-                .result = std::nullopt,
-            };
-        }
-
-        rclcpp_action::Client<NavigateToPose>::SendGoalOptions options;
-        options.feedback_callback =
-            [this, job_id](NavigateGoalHandle::SharedPtr, const std::shared_ptr<const NavigateToPose::Feedback> feedback) {
-                const std::lock_guard<std::mutex> lock(mutex_);
-                auto it = jobs_.find(job_id);
-                if (it != jobs_.end()) {
-                    it->second.last_feedback = feedback;
-                }
-            };
-        options.result_callback = [this, job_id](const NavigateGoalHandle::WrappedResult& result) {
-            const std::lock_guard<std::mutex> lock(mutex_);
-            auto it = jobs_.find(job_id);
-            if (it != jobs_.end()) {
-                it->second.result = result;
+        NavigateClient::SendGoalOptions options;
+        options.goal_response_callback = [&job](NavigateGoalHandle::SharedPtr handle) {
+            job.handle = std::move(handle);
+            if (!job.handle) {
+                job.terminal = "rejected";
+            } else if (job.cancel_state == ":queued") {
+                send_cancel(job);
             }
         };
+        options.feedback_callback = [&job](NavigateGoalHandle::SharedPtr,
+                                           const std::shared_ptr<const NavigateToPose::Feedback> feedback) {
+            if (!job.terminal) {
+                job.last_feedback = feedback;
+            }
+        };
+        options.result_callback = [&job](const NavigateGoalHandle::WrappedResult& result) {
+            if (job.handle && result.goal_id == job.handle->get_goal_id()) {
+                job.terminal = result_status(result);
+                if (job.terminal) {
+                    job.handle.reset();
+                    job.last_feedback.reset();
+                    return;
+                }
+            }
+            job.transport_error = "Nav2 returned an unknown or mismatched goal result";
+        };
 
-        auto goal_future = client->async_send_goal(goal, options);
-        if (executor_->spin_until_future_complete(goal_future, std::chrono::milliseconds(timeout_ms)) !=
-            rclcpp::FutureReturnCode::SUCCESS) {
-            {
-                const std::lock_guard<std::mutex> lock(mutex_);
-                jobs_.erase(job_id);
+        latest_by_endpoint_[endpoint] = &job;
+        try {
+            auto response = client->async_send_goal(goal, options);
+            if (executor_->spin_until_future_complete(response, std::chrono::milliseconds(timeout_ms)) !=
+                rclcpp::FutureReturnCode::SUCCESS) {
+                return job_response(job, "navigate-to-pose", request_id, "timeout", "goal_accept_timeout",
+                                    "NavigateToPose goal acceptance timed out");
             }
-            return result_map("navigate-to-pose", request_id, "timeout", true, {}, make_nil(), "goal_accept_timeout",
-                              "NavigateToPose goal acceptance timed out");
+            response.get();  // Propagate a failed future while retaining its job.
+        } catch (const std::exception& e) {
+            // A transport error after submission cannot prove the robot is idle.
+            job.transport_error = e.what();
+            return job_response(job, "navigate-to-pose", request_id, "running");
         }
-        NavigateGoalHandle::SharedPtr handle = goal_future.get();
-        if (!handle) {
-            {
-                const std::lock_guard<std::mutex> lock(mutex_);
-                jobs_.erase(job_id);
-            }
-            return result_map("navigate-to-pose", request_id, "rejected", true, {}, make_nil(), "goal_rejected",
-                              "NavigateToPose action server rejected the goal");
-        }
-
-        {
-            const std::lock_guard<std::mutex> lock(mutex_);
-            auto it = jobs_.find(job_id);
-            if (it != jobs_.end()) {
-                it->second.handle = handle;
-            }
-        }
-        return result_map("navigate-to-pose", request_id, "accepted", true, job_id, make_progress_map(nullptr));
+        return job_response(job, "navigate-to-pose", request_id, "accepted");
     }
 
-    std::optional<job_record> find_job(const std::string& job_id) {
-        const std::lock_guard<std::mutex> lock(mutex_);
+    value query_job(const std::string& operation, value request_map, const std::string& request_id) {
+        const std::string job_id = map_lookup_text_or(request_map, "job_id", "", "cap.navigation job_id");
+        if (job_id.empty()) {
+            return result_map(operation, request_id, "rejected", false, {}, make_nil(), "missing_job_id",
+                              operation + " requires job_id");
+        }
         const auto it = jobs_.find(job_id);
         if (it == jobs_.end()) {
-            return std::nullopt;
+            return result_map(operation, request_id, "rejected", false, {}, make_nil(), "unknown_job_id", "job_id is not known");
         }
-        return it->second;
+        auto& job = it->second;
+        try {
+            executor_->spin_some();
+        } catch (const std::exception& e) {
+            job.transport_error = e.what();
+        }
+        if (operation == "cancel" && !job.terminal && job.cancel_state.empty()) {
+            if (job.handle) {
+                send_cancel(job);
+            } else {
+                job.cancel_state = ":queued";
+            }
+        }
+        return job_response(job, operation, request_id, "running");
     }
 
-    value status(value request_map, const std::string& request_id) {
-        const std::string job_id = map_lookup_text_or(request_map, "job_id", "", "cap.navigation job_id");
-        if (job_id.empty()) {
-            return result_map("status", request_id, "rejected", false, {}, make_nil(), "missing_job_id",
-                              "status requires job_id");
-        }
-        executor_->spin_some(std::chrono::milliseconds(0));
-        const std::optional<job_record> job = find_job(job_id);
-        if (!job.has_value()) {
-            return result_map("status", request_id, "rejected", false, {}, make_nil(), "unknown_job_id",
-                              "job_id is not known");
-        }
-        value progress = make_progress_map(job->last_feedback.get());
-        if (job->result.has_value()) {
-            return result_map("status", request_id, result_status(*job->result), true, job_id, progress);
-        }
-        return result_map("status", request_id, "running", true, job_id, progress);
-    }
-
-    value cancel(value request_map, const std::string& request_id) {
-        const std::string job_id = map_lookup_text_or(request_map, "job_id", "", "cap.navigation job_id");
-        if (job_id.empty()) {
-            return result_map("cancel", request_id, "rejected", false, {}, make_nil(), "missing_job_id",
-                              "cancel requires job_id");
-        }
-        const std::optional<job_record> job = find_job(job_id);
-        if (!job.has_value() || !job->handle) {
-            return result_map("cancel", request_id, "rejected", false, {}, make_nil(), "unknown_job_id",
-                              "job_id is not known");
-        }
-        const std::int64_t timeout_ms = request_timeout_ms(request_map, 100);
-        auto client = client_for(job->action_name);
-        auto cancel_future = client->async_cancel_goal(job->handle);
-        if (executor_->spin_until_future_complete(cancel_future, std::chrono::milliseconds(timeout_ms)) !=
-            rclcpp::FutureReturnCode::SUCCESS) {
-            return result_map("cancel", request_id, "timeout", true, job_id, make_nil(), "cancel_timeout",
-                              "NavigateToPose cancel timed out");
-        }
-        return result_map("cancel", request_id, "cancelled", true, job_id, make_nil());
-    }
-
-    mutable std::mutex mutex_{};
+    std::mutex call_mutex_{};
     std::shared_ptr<rclcpp::Node> node_{};
     std::unique_ptr<rclcpp::executors::SingleThreadedExecutor> executor_{};
-    std::unordered_map<std::string, rclcpp_action::Client<NavigateToPose>::SharedPtr> clients_{};
+    // Unordered-map references survive rehashing. Records remain queryable for
+    // the lifetime of the adapter, including after a later job owns the endpoint.
     std::unordered_map<std::string, job_record> jobs_{};
+    std::unordered_map<std::string, job_record*> latest_by_endpoint_{};
+    std::unordered_map<std::string, NavigateClient::SharedPtr> clients_{};
 };
 
 }  // namespace

@@ -6977,12 +6977,27 @@ std::optional<value> map_lookup_symbol_value(value map_obj, const std::string& k
     return it->second;
 }
 
+std::string map_symbol_text(value map_obj, const std::string& key_name) {
+    const std::optional<value> found = map_lookup_symbol_value(map_obj, key_name);
+    if (!found.has_value()) {
+        return "";
+    }
+    if (is_symbol(*found)) {
+        return symbol_name(*found);
+    }
+    if (is_string(*found)) {
+        return string_value(*found);
+    }
+    return "";
+}
+
 value wait_for_nav2_status(muslisp::env_ptr env,
                            const std::string& job_id,
                            const std::string& request_id,
                            const std::string& action_name,
                            const std::string& expected_status,
-                           std::chrono::milliseconds timeout) {
+                           std::chrono::milliseconds timeout,
+                           const std::string& cancel_state = {}) {
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     value last = make_nil();
     gc_root_scope roots(default_gc());
@@ -6995,14 +7010,13 @@ value wait_for_nav2_status(muslisp::env_ptr env,
                                 "  (map.set! req 'job_id " + lisp_string_literal(job_id) + ") ",
                                 false),
             env);
-        const std::optional<value> status_value = map_lookup_symbol_value(last, "status");
-        const std::string status = status_value.has_value() && is_symbol(*status_value) ? symbol_name(*status_value) : "";
-        if (status == expected_status) {
+        if (map_symbol_text(last, "status") == expected_status &&
+            (cancel_state.empty() || map_symbol_text(last, "cancel_state") == cancel_state)) {
             return last;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    return last;
+    throw std::runtime_error(request_id + " did not reach " + expected_status + " " + cancel_state);
 }
 
 value wait_for_nav2_status_with_progress(muslisp::env_ptr env,
@@ -7034,20 +7048,6 @@ value wait_for_nav2_status_with_progress(muslisp::env_ptr env,
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     return last;
-}
-
-std::string map_symbol_text(value map_obj, const std::string& key_name) {
-    const std::optional<value> found = map_lookup_symbol_value(map_obj, key_name);
-    if (!found.has_value()) {
-        return "";
-    }
-    if (is_symbol(*found)) {
-        return symbol_name(*found);
-    }
-    if (is_string(*found)) {
-        return string_value(*found);
-    }
-    return "";
 }
 
 std::string map_string_text(value map_obj, const std::string& key_name) {
@@ -7179,14 +7179,14 @@ void test_ros2_nav2_fake_server_reject_abort_cancel_and_timeout() {
 
     {
         const std::string action_name = unique_nav2_action_name("cancel");
-        test_support::nav2_fake_action_server server(action_name, test_support::nav2_fake_action_server::mode::accept_delay);
+        test_support::nav2_fake_action_server server(action_name, test_support::nav2_fake_action_server::mode::wait_for_result_release);
         value accepted = eval_text(nav2_request_script("navigate-to-pose",
                                                        "nav2-cancel",
                                                        action_name,
                                                        "  (map.set! req 'timeout_ms 500) "),
                                    env);
         const std::string job_id = map_string_text(accepted, "job_id");
-        value cancelled = eval_text(
+        value cancelling = eval_text(
             nav2_request_script("cancel",
                                 "nav2-cancel-request",
                                 action_name,
@@ -7194,23 +7194,44 @@ void test_ros2_nav2_fake_server_reject_abort_cancel_and_timeout() {
                                 "  (map.set! req 'timeout_ms 500) ",
                                 false),
             env);
-        check(map_symbol_text(cancelled, "status") == ":cancelled", "Nav2 fake server cancel should map to :cancelled");
+        check(map_symbol_text(cancelling, "status") == ":running", "an unresolved cancel must remain running");
         check(server.wait_for_cancel_count(1, std::chrono::milliseconds(500)), "fake Nav2 server should observe cancel request");
+        (void)wait_for_nav2_status(env, job_id, "nav2-cancel-status", action_name, ":running",
+                                   std::chrono::seconds(2), ":accepted");
+        server.release_result();
+        value cancelled = wait_for_nav2_status(env, job_id, "nav2-cancelled", action_name, ":cancelled", std::chrono::seconds(2));
+        check(map_symbol_text(cancelled, "phase") == ":resolved", "cancelled goal must have a terminal result");
     }
 
     {
         const std::string action_name = unique_nav2_action_name("timeout");
-        test_support::nav2_fake_action_server server(action_name, test_support::nav2_fake_action_server::mode::slow_goal_accept);
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        test_support::nav2_fake_action_server server(action_name, test_support::nav2_fake_action_server::mode::reject_after_goal_release);
         value timeout = eval_text(nav2_request_script("navigate-to-pose",
                                                       "nav2-timeout",
                                                       action_name,
-                                                      "  (map.set! req 'timeout_ms 50) "),
+                                                      "  (map.set! req 'timeout_ms 500) "),
                                   env);
         check(map_symbol_text(timeout, "status") == ":timeout", "Nav2 slow goal acceptance should map to :timeout");
         check(map_bool_value(timeout, "host_reached", false), "Nav2 goal-accept timeout should report host reached");
         check(!map_string_text(timeout, "request_hash").empty(), "Nav2 timeout should expose request hash");
         check(!map_string_text(timeout, "response_hash").empty(), "Nav2 timeout should expose response hash");
+        const std::string job_id = map_string_text(timeout, "job_id");
+        check(!job_id.empty() && map_symbol_text(timeout, "phase") == ":pending_ack",
+              "goal acknowledgement timeout must preserve the unresolved job");
+        check(server.wait_for_goal_count(1, std::chrono::seconds(2)), "first server did not receive the timed-out goal");
+        const auto other = unique_nav2_action_name("other_endpoint");
+        test_support::nav2_fake_action_server independent(other, test_support::nav2_fake_action_server::mode::accept_succeed);
+        value parallel = eval_text(nav2_request_script("navigate-to-pose", "independent", other,
+                                                      "  (map.set! req 'timeout_ms 1000) "), env);
+        check(map_symbol_text(parallel, "status") == ":accepted", "an unresolved goal blocked a separate Nav2 endpoint");
+        server.release_goal();
+        value rejected = wait_for_nav2_status(env, job_id, "late-rejection", action_name, ":rejected", std::chrono::seconds(2));
+        check(map_symbol_text(rejected, "phase") == ":resolved" && map_string_text(rejected, "job_id") == job_id,
+              "late rejection should resolve the original job");
+        value next = eval_text(nav2_request_script("navigate-to-pose", "after-rejection", action_name,
+                                                   "  (map.set! req 'timeout_ms 500) "), env);
+        check(map_bool_value(next, "host_reached", false) && server.goal_count() == 2,
+              "late rejection must release the endpoint for a new goal");
     }
 }
 
@@ -7277,9 +7298,9 @@ void test_ros2_wheeled_flagship_navigation_capability_variant_fake_server() {
 
     {
         const std::string action_name = unique_nav2_action_name("flagship_cancel");
-        test_support::nav2_fake_action_server server(action_name, test_support::nav2_fake_action_server::mode::accept_delay);
+        test_support::nav2_fake_action_server server(action_name, test_support::nav2_fake_action_server::mode::wait_for_goal_and_result_release);
         (void)eval_text("(define ros2-nav-cancel-inst (bt.new-instance wheeled-goal-flagship-nav-capability))", env);
-        (void)eval_text(
+        value submit = eval_text(
             "(bt.tick ros2-nav-cancel-inst "
             " '((goal_reached #f) "
             "   (collision_imminent #f) "
@@ -7292,15 +7313,32 @@ void test_ros2_wheeled_flagship_navigation_capability_variant_fake_server() {
             env);
         check(server.wait_for_goal_count(1, std::chrono::milliseconds(500)),
               "flagship Nav2 cancel scenario should submit one goal");
-        value cancelled = eval_text(
+        check(symbol_name(submit) == "running", "flagship must keep polling a goal after acknowledgement times out");
+        auto* inst = bt::default_runtime_host().find_instance(bt_handle(eval_text("ros2-nav-cancel-inst", env)));
+        check(inst && inst->bb.get("nav_phase") && std::get<std::string>(inst->bb.get("nav_phase")->value) == "pending_ack",
+              "flagship should expose pending acknowledgement");
+        const std::string collision_tick =
             "(bt.tick ros2-nav-cancel-inst "
             " '((goal_reached #f) "
             "   (collision_imminent #t) "
-            "   (act_avoid (0.10 -0.35))))",
-            env);
-        check(symbol_name(cancelled) == "running", "flagship Nav2 collision recovery should keep running");
-        check(server.wait_for_cancel_count(1, std::chrono::milliseconds(500)),
-              "flagship Nav2 fake server should observe cancel request");
+            "   (act_avoid (0.10 -0.35))))";
+        check(symbol_name(eval_text(collision_tick, env)) == "running", "flagship should queue the cancellation");
+        server.release_goal();
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        while (std::get<std::string>(inst->bb.get("nav_cancel_state")->value) != "accepted") {
+            check(std::chrono::steady_clock::now() < deadline, "flagship did not observe the Nav2 cancel response");
+            (void)eval_text(collision_tick, env);
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        check(!inst->bb.get("action_cmd"), "fixed recovery was selected while Nav2 still owned motion");
+        server.release_result();
+        while (!inst->bb.get("action_cmd")) {
+            check(std::chrono::steady_clock::now() < deadline, "flagship did not resume recovery after cancellation");
+            (void)eval_text(collision_tick, env);
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        check(std::get<std::string>(inst->bb.get("nav_status")->value) == "cancelled" && server.cancel_count() == 1,
+              "flagship should observe one terminal cancellation before selecting recovery");
     }
 }
 

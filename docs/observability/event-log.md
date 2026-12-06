@@ -82,6 +82,10 @@ Use these fields to connect runtime evidence back to the BT source:
 
 The hashes are not a security boundary. Generated fragments still need parser, normaliser, validator, capability, budget, fallback, and replay checks before execution.
 
+## navigation job identity
+
+For registered capabilities, `cap_call_end` records the `job_id`, `phase`, `cancel_state` and `blocking_job_id` fields when the adapter supplies them. In a Nav2 redirect, use A's job ID to join its timeout, status and cancellation observations. A locally blocked B call names A in `blocking_job_id` and records `host_reached=false`. The event data represents keyword values as strings such as `"pending_ack"`. [Navigation capability](../integration/cap-navigation-v1.md#redirecting-an-in-flight-nav2-goal)
+
 ## generated fragment lifecycle events
 
 Generated subtree evidence uses these lifecycle events before any generated fragment is allowed to run:

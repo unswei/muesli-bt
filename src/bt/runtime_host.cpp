@@ -229,6 +229,8 @@ void store_navigation_capability_result(tick_context& ctx,
     if (const std::string job_id = lisp_map_text_or_empty(response, "job_id"); !job_id.empty()) {
         ctx.bb_put("nav_job_id", bb_value{job_id}, writer_name);
     }
+    ctx.bb_put("nav_phase", bb_value{lisp_map_text_or_empty(response, "phase")}, writer_name);
+    ctx.bb_put("nav_cancel_state", bb_value{lisp_map_text_or_empty(response, "cancel_state")}, writer_name);
     if (const std::string request_hash = lisp_map_text_or_empty(response, "request_hash"); !request_hash.empty()) {
         ctx.bb_put("nav_request_hash", bb_value{request_hash}, writer_name);
     }
@@ -305,7 +307,8 @@ muslisp::value make_navigation_request(tick_context& ctx,
 
 status navigation_bt_status_from_result(muslisp::value response) {
     const std::string result_status = lisp_map_text_or_empty(response, "status");
-    if (result_status == "accepted" || result_status == "running") {
+    if (result_status == "accepted" || result_status == "running" ||
+        lisp_map_text_or_empty(response, "phase") == "pending_ack") {
         return status::running;
     }
     if (result_status == "ok") {
@@ -1662,15 +1665,17 @@ void install_demo_callbacks(runtime_host& host) {
                                 muslisp::value response = muslisp::cap_call(request);
                                 roots.add(&response);
                                 store_navigation_capability_result(ctx, response, "cap-navigation-cancel", 1);
-                                if (lisp_map_text_or_empty(response, "status") == "cancelled") {
+                                if (lisp_map_text_or_empty(response, "phase") == "resolved" ||
+                                    lisp_map_text_or_empty(response, "status") == "cancelled") {
                                     ctx.bb_put("nav_job_id", bb_value{std::string{}}, "cap-navigation-cancel");
+                                    return status::success;
                                 }
-                                return status::success;
+                                return status::running;
                             } catch (const std::exception& ex) {
                                 ctx.bb_put("nav_status", bb_value{std::string("error")}, "cap-navigation-cancel");
                                 ctx.bb_put("nav_error", bb_value{std::string(ex.what())}, "cap-navigation-cancel");
                                 ctx.bb_put("nav_host_reached", bb_value{false}, "cap-navigation-cancel");
-                                return status::success;
+                                return status::running;
                             }
                         });
 

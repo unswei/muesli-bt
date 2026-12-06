@@ -23,12 +23,12 @@ public:
     enum class mode {
         accept_succeed,
         reject_goal,
+        reject_after_goal_release,
         accept_abort,
         accept_delay,
         wait_for_result_release,
         refuse_cancel_until_result_release,
-        wait_for_goal_and_result_release,
-        slow_goal_accept
+        wait_for_goal_and_result_release
     };
 
     enum class event { goal, cancel, succeeded, cancelled, aborted };
@@ -55,19 +55,16 @@ public:
             action_name_,
             [this](const rclcpp_action::GoalUUID& uuid,
                    std::shared_ptr<const nav2_msgs::action::NavigateToPose::Goal> goal) {
-                if (mode_ == mode::slow_goal_accept) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(150));
-                }
                 {
                     const std::lock_guard<std::mutex> lock(mutex_);
                     last_goal_ = *goal;
                     observations_.push_back({event::goal, uuid});
                     ++goal_count_;
                 }
-                if (mode_ == mode::wait_for_goal_and_result_release) {
+                if (mode_ == mode::wait_for_goal_and_result_release || mode_ == mode::reject_after_goal_release) {
                     goal_released_.wait(false);
                 }
-                if (mode_ == mode::reject_goal) {
+                if (mode_ == mode::reject_goal || mode_ == mode::reject_after_goal_release) {
                     return rclcpp_action::GoalResponse::REJECT;
                 }
                 return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
